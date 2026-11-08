@@ -4,7 +4,7 @@ from constructs import Construct
 
 
 class HelloStack(Stack):
-    def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
+    def __init__(self, scope: Construct, construct_id: str, *, env_name: str, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
         fn = _lambda.Function(
@@ -14,6 +14,7 @@ class HelloStack(Stack):
             handler="handler.handler",
             code=_lambda.Code.from_asset("lambda"),
             timeout=Duration.seconds(10),
+            environment={"ENV_NAME": env_name},
         )
 
         # Public HTTPS URL for the function (no API Gateway needed).

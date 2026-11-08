@@ -1,4 +1,6 @@
-# Edit the list below, then run `cdk deploy` to publish your change.
+import os
+
+# Edit the list below, then run `cdk deploy -c env=<yourname>` to publish your change.
 CONTRIBUTORS = [
     "Filip",
     "Dimitar"
@@ -15,7 +17,7 @@ PAGE = """<!doctype html>
   </head>
   <body>
     <h1>Hello world!</h1>
-    <p>Served by AWS Lambda in eu-north-1.</p>
+    <p>Environment: <strong>{env}</strong> &middot; served by AWS Lambda in eu-north-1.</p>
     <h2>Deployed by</h2>
     <ul>
 {items}
@@ -30,5 +32,5 @@ def handler(event, context):
     return {
         "statusCode": 200,
         "headers": {"Content-Type": "text/html; charset=utf-8"},
-        "body": PAGE.format(items=items),
+        "body": PAGE.format(items=items, env=os.environ.get("ENV_NAME", "unknown")),
     }
