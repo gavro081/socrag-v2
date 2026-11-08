@@ -1,6 +1,7 @@
 # Edit the list below, then run `cdk deploy` to publish your change.
 CONTRIBUTORS = [
     "Filip",
+    "Dimitar"
 ]
 
 PAGE = """<!doctype html>
