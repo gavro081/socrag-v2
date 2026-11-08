@@ -3,7 +3,8 @@ import os
 # Edit the list below, then run `cdk deploy -c env=<yourname>` to publish your change.
 CONTRIBUTORS = [
     "Filip",
-    "Dimitar"
+    "Dimitar",
+    "Andrej"
 ]
 
 PAGE = """<!doctype html>
