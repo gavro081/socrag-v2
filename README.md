@@ -6,13 +6,6 @@ A Python Lambda with a public URL, defined with AWS CDK (Python) and deployed to
 
 Each environment is a separate CloudFormation stack with its own Lambda and URL.
 
-| Env       | Stack                 | Deployed from        |
-|-----------|-----------------------|----------------------|
-| `dev`     | `HelloStack-dev`      | `main` branch        |
-| `filip`   | `HelloStack-filip`    | `filip` branch       |
-| `dimitar` | `HelloStack-dimitar`  | `dimitar` branch     |
-| `andrej`  | `HelloStack-andrej`   | `andrej` branch      |
-
 Any other value is rejected, so a typo can't create a stray stack. To add an
 environment, add it to `ALLOWED_ENVS` in `app.py`.
 
@@ -30,14 +23,18 @@ source .venv/bin/activate
 pip install -r requirements.txt
 
 aws configure set region eu-north-1
-aws login
+# Choose one authentication method:
+aws login                 # IAM Identity Center / temporary credentials
+# or: aws configure       # IAM user access keys
 ```
 
 ## Daily workflow
 
 ```bash
 source .venv/bin/activate          # every new terminal
-aws login                          # when your session expires (max 12h)
+# If using IAM Identity Center:
+aws login                          # when the temporary session expires
+# If using configured IAM user keys, no aws login is needed
 
 # Work on your own branch, deploy to your own env
 git checkout -b <yourname>         # first time; afterwards: git checkout <yourname>
