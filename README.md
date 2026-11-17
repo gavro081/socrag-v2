@@ -6,6 +6,13 @@ A Python Lambda with a public URL, defined with AWS CDK (Python) and deployed to
 
 Each environment is a separate CloudFormation stack with its own Lambda and URL.
 
+| Env       | Stack                 | Deployed from        |
+|-----------|-----------------------|----------------------|
+| `dev`     | `HelloStack-dev`      | `main` branch        |
+| `filip`   | `HelloStack-filip`    | `filip` branch       |
+| `dimitar` | `HelloStack-dimitar`  | `dimitar` branch     |
+| `andrej`  | `HelloStack-andrej`   | `andrej` branch      |
+
 Any other value is rejected, so a typo can't create a stray stack. To add an
 environment, add it to `ALLOWED_ENVS` in `app.py`.
 
