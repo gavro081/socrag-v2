@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SocRAG</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f6fe4'/%3E%3Cpath d='M9 11h14M9 16h10M9 21h7' stroke='white' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f0f2f5; --fg: #111827; --muted: #6b7280;
+    --line: #e3e6eb; --accent: #2f6fe4; --accent-fg: #ffffff; --mine: #2f6fe4; --mine-fg: #ffffff;
+    --error-bg: #fdecec; --error-fg: #a1231b; --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 4px 16px rgba(16, 24, 40, .06);
+    --radius: 14px;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --surface: #161b22; --surface-2: #1f2630; --fg: #e6e9ef; --muted: #8b95a5;
+      --line: #2a313c; --accent: #6b9cff; --accent-fg: #0d1117; --mine: #2b4f97; --mine-fg: #eef3ff;
+      --error-bg: #3a1d1d; --error-fg: #f4b4ae; --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25);
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; height: 100dvh;
+  }
+  button { font: inherit; cursor: pointer; }
+  [hidden] { display: none !important; }
+
+  /* Header */
+  header {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px max(16px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+  .logo { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); flex: none;
+          display: grid; place-items: center; }
+  .logo svg { width: 18px; height: 18px; }
+  .brand h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+  .brand p { margin: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap;
+             overflow: hidden; text-overflow: ellipsis; }
+  .user { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--surface-2);
+            display: grid; place-items: center; font-size: 13px; font-weight: 600; flex: none; }
+  .user-email { font-size: 13px; color: var(--muted); max-width: 220px; overflow: hidden;
+                text-overflow: ellipsis; white-space: nowrap; }
+  .ghost { border: 1px solid var(--line); background: transparent; color: var(--fg);
+           border-radius: 8px; padding: 5px 11px; font-size: 13px; }
+  .ghost:hover { background: var(--surface-2); }
+
+  /* Conversation */
+  main { flex: 1; overflow-y: auto; padding: 24px 16px; }
+  .column { max-width: 760px; margin: 0 auto; }
+  .log { display: flex; flex-direction: column; gap: 18px; }
+  .row { display: flex; }
+  .row.mine { justify-content: flex-end; }
+  .bubble { max-width: 85%; overflow-wrap: anywhere; }
+  .row.mine .bubble { background: var(--mine); color: var(--mine-fg); padding: 10px 14px;
+                      border-radius: var(--radius) var(--radius) 4px var(--radius); white-space: pre-wrap; }
+  .row.bot .bubble { background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow);
+                     padding: 14px 16px; border-radius: var(--radius) var(--radius) var(--radius) 4px; max-width: 100%; }
+  .row.error .bubble { background: var(--error-bg); color: var(--error-fg); padding: 10px 14px;
+                       border-radius: var(--radius); }
+  .answer p { margin: 0 0 10px; }
+  .answer p:last-child, .answer ul:last-child, .answer ol:last-child { margin-bottom: 0; }
+  .answer ul, .answer ol { margin: 0 0 10px; padding-left: 22px; }
+  .answer li { margin: 2px 0; }
+  .sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding-top: 12px;
+             border-top: 1px solid var(--line); }
+  .sources span { font-size: 12px; color: var(--muted); margin-right: 2px; align-self: center; }
+  .chip { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; background: var(--surface-2);
+          color: var(--fg); text-decoration: none; border: 1px solid var(--line); max-width: 100%;
+          overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  a.chip:hover { border-color: var(--accent); color: var(--accent); }
+  .typing { display: inline-flex; gap: 5px; padding: 4px 0; }
+  .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .4;
+              animation: blink 1.2s infinite; }
+  .typing i:nth-child(2) { animation-delay: .2s; } .typing i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 50% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .typing i { animation: none; opacity: .7; } }
+
+  /* Empty state and sign-in */
+  .hero { text-align: center; padding: 8vh 0 24px; }
+  .hero h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.02em; }
+  .hero p { margin: 0 auto; color: var(--muted); max-width: 46ch; }
+  .suggestions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+                 margin-top: 24px; text-align: left; }
+  .suggestion { border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+                border-radius: 12px; padding: 12px 14px; font-size: 14px; text-align: left; }
+  .suggestion small { display: block; color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+  .suggestion:hover { border-color: var(--accent); }
+  .card { max-width: 380px; margin: 12vh auto 0; background: var(--surface); border: 1px solid var(--line);
+          border-radius: 18px; box-shadow: var(--shadow); padding: 32px 28px; text-align: center; }
+  .card h2 { margin: 14px 0 6px; font-size: 20px; letter-spacing: -.02em; }
+  .card p { margin: 0 0 22px; color: var(--muted); font-size: 14px; }
+  .card .logo { width: 44px; height: 44px; border-radius: 12px; margin: 0 auto; }
+  .card .logo svg { width: 26px; height: 26px; }
+  .google { display: inline-flex; align-items: center; justify-content: center; gap: 10px; width: 100%;
+            border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 10px;
+            padding: 10px 16px; font-weight: 550; }
+  .google:hover { background: var(--surface-2); }
+  .google svg { width: 18px; height: 18px; }
+  .notice { margin-top: 16px; font-size: 13px; color: var(--error-fg); background: var(--error-bg);
+            border-radius: 8px; padding: 8px 10px; }
+
+  /* Composer */
+  form { padding: 12px 16px max(14px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 30%); }
+  .composer { max-width: 760px; margin: 0 auto; display: flex; align-items: flex-end; gap: 8px;
+              background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+              padding: 8px 8px 8px 14px; box-shadow: var(--shadow); }
+  .composer:focus-within { border-color: var(--accent); }
+  textarea { flex: 1; resize: none; border: 0; outline: 0; background: transparent; color: var(--fg);
+             font: inherit; line-height: 1.5; padding: 6px 0; max-height: 160px; min-width: 0; }
+  .send { width: 36px; height: 36px; border-radius: 10px; border: 0; background: var(--accent);
+          color: var(--accent-fg); display: grid; place-items: center; flex: none; }
+  .send:disabled { opacity: .4; cursor: default; }
+  .send svg { width: 18px; height: 18px; }
+  .hint { max-width: 760px; margin: 6px auto 0; font-size: 11.5px; color: var(--muted); text-align: center; }
+
+  @media (max-width: 560px) {
+    .brand p, .user-email { display: none; }
+    .bubble { max-width: 92%; }
+    .suggestions { grid-template-columns: 1fr; }
+    .hero { padding-top: 4vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h10M5 17h6"/></svg></div>
+    <div>
+      <h1>SocRAG</h1>
+      <p>Answers from FINKI's official documents · pilot</p>
+    </div>
+  </div>
+  <div class="user" id="user" hidden>
+    <span class="user-email" id="email"></span>
+    <div class="avatar" id="avatar" aria-hidden="true"></div>
+    <button class="ghost" id="signout" type="button">Sign out</button>
+  </div>
+</header>
+
+<main id="main">
+  <div class="column">
+    <section class="card" id="gate" hidden>
+      <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h10M5 17h6"/></svg></div>
+      <h2>Sign in to SocRAG</h2>
+      <p>Ask questions about FINKI's rules and procedures. Access is limited to invited accounts during the pilot.</p>
+      <button class="google" id="signin" type="button">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+        Continue with Google
+      </button>
+      <div class="notice" id="gate-notice" hidden></div>
+    </section>
+
+    <section class="hero" id="empty" hidden>
+      <h2>What would you like to know?</h2>
+      <p>Ask in Macedonian (Cyrillic or Latin script) or English. Answers cite the document and article they come from.</p>
+      <div class="suggestions" id="suggestions"></div>
+    </section>
+
+    <div class="log" id="log" aria-live="polite"></div>
+  </div>
+</main>
+
+<form id="form" hidden>
+  <div class="composer">
+    <textarea id="input" rows="1" maxlength="1000" placeholder="Ask about exams, grades, enrolment…" aria-label="Your question" required></textarea>
+    <button class="send" id="send" type="submit" aria-label="Send">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+    </button>
+  </div>
+  <p class="hint">Answers can be wrong. Check the original document before acting on them.</p>
+</form>
+
+<script>
+  // Sign-in: OAuth authorization code flow with PKCE against Cognito, which sends the
+  // user straight to Google. Tokens live in sessionStorage (this tab) only.
+  const $ = (id) => document.getElementById(id);
+  const main = $("main"), log = $("log"), form = $("form"), input = $("input"), send = $("send");
+  const redirectUri = location.origin + "/";
+  const SUGGESTIONS = [
+    ["Exams", "Колку пати можам да полагам испит?"],
+    ["Enrolment", "Kolku krediti mi trebaat za da zapisham treta godina?"],
+    ["Grades", "What grade do I get with 85%?"],
+    ["Procedures", "How do I report corruption at the faculty?"],
+  ];
+  let config = null, token = null, sessionId = null;
+
+  const store = {
+    get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
+    del(k) { try { sessionStorage.removeItem(k); } catch {} },
+  };
+
+  const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const randomString = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const claims = (jwt) => JSON.parse(decodeURIComponent(escape(
+    atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")))));
+  const valid = (jwt) => { try { return claims(jwt).exp * 1000 > Date.now() + 60000; } catch { return false; } };
+
+  async function signIn() {
+    const verifier = randomString(), state = randomString();
+    store.set("pkce-verifier", verifier);
+    store.set("pkce-state", state);
+    const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    const params = new URLSearchParams({
+      response_type: "code", client_id: config.clientId, redirect_uri: redirectUri,
+      scope: "openid email profile", identity_provider: "Google",
+      state, code_challenge: challenge, code_challenge_method: "S256",
+    });
+    location.assign(`${config.authDomain}/oauth2/authorize?${params}`);
+  }
+
+  function signOut() {
+    store.del("id-token"); store.del("access-token"); store.del("socrag-session");
+    const params = new URLSearchParams({ client_id: config.clientId, logout_uri: redirectUri });
+    location.assign(`${config.authDomain}/logout?${params}`);
+  }
+
+  async function finishSignIn(code, state) {
+    history.replaceState(null, "", "/");
+    if (!state || state !== store.get("pkce-state")) throw new Error("Sign-in expired. Please try again.");
+    const res = await fetch(`${config.authDomain}/oauth2/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code", client_id: config.clientId, code,
+        redirect_uri: redirectUri, code_verifier: store.get("pkce-verifier") || "",
+      }),
+    });
+    store.del("pkce-verifier"); store.del("pkce-state");
+    if (!res.ok) throw new Error("Sign-in failed (" + res.status + "). Please try again.");
+    const tokens = await res.json();
+    store.set("id-token", tokens.id_token);
+    store.set("access-token", tokens.access_token);
+  }
+
+  function showGate(problem) {
+    $("gate").hidden = false; $("empty").hidden = true; form.hidden = true; $("user").hidden = true;
+    $("gate-notice").hidden = !problem;
+    $("gate-notice").textContent = problem || "";
+  }
+
+  function showChat() {
+    $("gate").hidden = true; form.hidden = false; $("user").hidden = false;
+    $("empty").hidden = log.children.length > 0;
+    let email = "", name = "";
+    try { const c = claims(store.get("id-token")); email = c.email || ""; name = c.name || email; } catch {}
+    $("email").textContent = email;
+    $("avatar").textContent = (name || "?").trim().charAt(0).toUpperCase();
+    input.focus();
+  }
+
+  // Minimal Markdown for answers: paragraphs, bullet/numbered lists and **bold**.
+  // Builds DOM nodes from text, never HTML, so model output can't inject markup.
+  function inline(parent, text) {
+    text.split(/(\*\*[^*]+\*\*)/g).forEach((part) => {
+      if (/^\*\*[^*]+\*\*$/.test(part)) {
+        const b = document.createElement("strong"); b.textContent = part.slice(2, -2); parent.appendChild(b);
+      } else if (part) parent.appendChild(document.createTextNode(part));
+    });
+  }
+  function renderAnswer(text) {
+    const root = document.createElement("div");
+    root.className = "answer";
+    let list = null, para = null;
+    for (const raw of text.split("\n")) {
+      const line = raw.trim();
+      const bullet = line.match(/^[-*•]\s+(.*)$/), numbered = line.match(/^\d+[.)]\s+(.*)$/);
+      if (bullet || numbered) {
+        const tag = bullet ? "UL" : "OL";
+        if (!list || list.tagName !== tag) { list = document.createElement(tag); root.appendChild(list); }
+        const li = document.createElement("li"); inline(li, (bullet || numbered)[1]); list.appendChild(li);
+        para = null;
+      } else if (!line) {
+        list = null; para = null;
+      } else {
+        list = null;
+        if (!para) { para = document.createElement("p"); root.appendChild(para); }
+        else para.appendChild(document.createElement("br"));
+        inline(para, line.replace(/^#+\s*/, ""));
+      }
+    }
+    return root;
+  }
+
+  function addRow(kind) {
+    $("empty").hidden = true;
+    const row = document.createElement("div");
+    row.className = "row " + kind;
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    row.appendChild(bubble);
+    log.appendChild(row);
+    main.scrollTop = main.scrollHeight;
+    return bubble;
+  }
+
+  function addSources(bubble, sources) {
+    if (!sources || !sources.length) return;
+    const box = document.createElement("div");
+    box.className = "sources";
+    const label = document.createElement("span"); label.textContent = "Sources"; box.appendChild(label);
+    sources.forEach((s) => {
+      const safe = s.source_url && /^https:\/\//.test(s.source_url);
+      const chip = document.createElement(safe ? "a" : "span");
+      chip.className = "chip"; chip.textContent = s.title; chip.title = s.title;
+      if (safe) { chip.href = s.source_url; chip.target = "_blank"; chip.rel = "noopener"; }
+      box.appendChild(chip);
+    });
+    bubble.appendChild(box);
+  }
+
+  async function ask(message) {
+    if (!valid(token)) return signIn();
+    addRow("mine").textContent = message;
+    send.disabled = true;
+    const pending = addRow("bot");
+    pending.innerHTML = '<span class="typing" aria-label="Searching the documents"><i></i><i></i><i></i></span>';
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer " + token },
+        body: JSON.stringify({ message, session_id: sessionId }),
+      });
+      if (res.status === 401) return signIn();
+      const data = await res.json().catch(() => ({ error: "Unexpected response (HTTP " + res.status + ")." }));
+      if (data.session_id) { sessionId = data.session_id; store.set("socrag-session", sessionId); }
+      pending.parentElement.remove();
+      if (!res.ok || data.error) {
+        addRow("error").textContent = data.error || "Something went wrong (HTTP " + res.status + ").";
+      } else {
+        const bubble = addRow("bot");
+        bubble.appendChild(renderAnswer(data.answer || ""));
+        addSources(bubble, data.sources);
+      }
+    } catch (err) {
+      pending.parentElement.remove();
+      addRow("error").textContent = "Couldn't reach the server: " + err.message;
+    } finally {
+      send.disabled = false;
+      input.focus();
+      main.scrollTop = main.scrollHeight;
+    }
+  }
+
+  function autosize() { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 160) + "px"; }
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const message = input.value.trim();
+    if (!message || send.disabled) return;
+    input.value = ""; autosize();
+    ask(message);
+  });
+  input.addEventListener("input", autosize);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+  });
+  $("signin").addEventListener("click", () => signIn());
+  $("signout").addEventListener("click", () => signOut());
+
+  SUGGESTIONS.forEach(([topic, question]) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "suggestion";
+    const small = document.createElement("small"); small.textContent = topic;
+    b.append(small, question);
+    b.addEventListener("click", () => ask(question));
+    $("suggestions").appendChild(b);
+  });
+
+  (async () => {
+    try {
+      config = await (await fetch("/config.json", { cache: "no-store" })).json();
+      const params = new URLSearchParams(location.search);
+      if (params.get("error")) {
+        history.replaceState(null, "", "/");
+        const detail = params.get("error_description") || params.get("error");
+        return showGate(/not allowed/i.test(detail)
+          ? "This account isn't invited to the pilot yet."
+          : "Sign-in failed: " + detail);
+      }
+      if (params.get("code")) await finishSignIn(params.get("code"), params.get("state"));
+      token = store.get("access-token");
+      sessionId = store.get("socrag-session");
+      if (valid(token)) showChat(); else showGate();
+    } catch (err) {
+      showGate(err.message);
+    }
+  })();
+</script>
+</body>
+</html>

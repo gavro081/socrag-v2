@@ -1,0 +1,194 @@
+{
+  "_about": "Test questions for retrieval and answers. expected_document is a file in rag/documents. Questions marked answerable=false are not answered by the documents: the assistant should say so instead of guessing. Latin-script questions mix the 'mozham' and 'mozam' spellings on purpose, because students write both.",
+  "questions": [
+    {
+      "id": "q01",
+      "script": "cyrillic",
+      "question": "Колку пати најмногу можам да полагам еден испит?",
+      "answerable": true,
+      "expected_document": "pravilnik-studii-prv-vtor-ciklus-finki.md",
+      "expected_section": "Член 11",
+      "expected_answer": "At most four times; the fourth time, at the student's request, before a three-member committee. The answer should also pass on the document's note that current practice (FAQ) may differ from this 2013 rule."
+    },
+    {
+      "id": "q02",
+      "script": "latin",
+      "question": "Kolku ECTS krediti najmnogu mozham da zapisham vo eden semestar?",
+      "answerable": true,
+      "expected_document": "pravilnik-studii-prv-vtor-ciklus-finki.md",
+      "expected_section": "Член 4",
+      "expected_answer": "Up to 35 ECTS per semester; students with an average above 8.5 may be allowed up to 40, by request to the Student Office approved by the vice-dean for teaching."
+    },
+    {
+      "id": "q03",
+      "script": "cyrillic",
+      "question": "Во кои недели се колоквиумите?",
+      "answerable": true,
+      "expected_document": "pravilnik-studii-prv-vtor-ciklus-finki.md",
+      "expected_section": "Член 9",
+      "expected_answer": "Weeks 8 and 15 from the start of the semester; the schedule is published at least one month before."
+    },
+    {
+      "id": "q04",
+      "script": "latin",
+      "question": "Do koga mozam da podnesam prigovor za ocenka?",
+      "answerable": true,
+      "expected_document": "pravilnik-studii-prv-vtor-ciklus-finki.md",
+      "expected_section": "Член 14",
+      "expected_answer": "Within 24 hours of the grade being entered in the electronic grading system, to the dean."
+    },
+    {
+      "id": "q05",
+      "script": "cyrillic",
+      "question": "Колку кредити ми требаат за да запишам трета година?",
+      "answerable": true,
+      "expected_document": "pravilnik-studii-prv-vtor-ciklus-finki.md",
+      "expected_section": "Член 16",
+      "expected_answer": "At least 90 credits and all courses up to and including the third semester passed. The answer must pass on the note that current practice for credits needed to enrol in the next year is in the FAQ, not this 2013 rule."
+    },
+    {
+      "id": "q06",
+      "script": "latin",
+      "question": "Shto mi treba za da izlezam na ispit?",
+      "answerable": true,
+      "expected_document": "pravilnik-studii-prv-vtor-ciklus-finki.md",
+      "expected_section": "Член 12",
+      "expected_answer": "A submitted electronic exam application plus a paper application brought on the day; identity is proven with the index, student ID card or another photo ID (ID card or passport)."
+    },
+    {
+      "id": "q07",
+      "script": "cyrillic",
+      "question": "Во колку дена професорот мора да ги внесе оценките?",
+      "answerable": true,
+      "expected_document": "pravilnik-studii-prv-vtor-ciklus-finki.md",
+      "expected_section": "Член 13",
+      "expected_answer": "Within 10 working days of the exam, plus 1 working day for every 50 students."
+    },
+    {
+      "id": "q08",
+      "script": "latin",
+      "question": "Mozam li povtorno da polagam za da ja podobram ocenkata?",
+      "answerable": true,
+      "expected_document": "pravilnik-studii-prv-vtor-ciklus-finki.md",
+      "expected_section": "Член 14",
+      "expected_answer": "Yes, within at most four months of the exam, by request to the Student Office; the earlier grade is cancelled and the new grade is final (no further retake)."
+    },
+    {
+      "id": "q09",
+      "script": "cyrillic",
+      "question": "Колку кредити можат да ми се признаат од вонкурикуларни курсеви и семинари?",
+      "answerable": true,
+      "expected_document": "pravilnik-studii-prv-vtor-ciklus-finki.md",
+      "expected_section": "Член 28",
+      "expected_answer": "At most 6 credits, by decision of the Teaching and Scientific Council."
+    },
+    {
+      "id": "q10",
+      "script": "latin",
+      "question": "Koga mozham da se prefrlam na druga studiska programa?",
+      "answerable": true,
+      "expected_document": "pravilnik-studii-prv-vtor-ciklus-finki.md",
+      "expected_section": "Член 26",
+      "expected_answer": "Before the winter semester, in the period 1-15 September; exceptionally at summer-semester enrolment, by decision of the vice-dean for teaching. Quota rules apply (state quota vs co-financing)."
+    },
+    {
+      "id": "q11",
+      "script": "cyrillic",
+      "question": "Колку најдолго можам да ги ставам студиите во мирување?",
+      "answerable": true,
+      "expected_document": "pravilnik-studii-prv-vtor-ciklus-finki.md",
+      "expected_section": "Член 30",
+      "expected_answer": "At most one academic year, for justified reasons."
+    },
+    {
+      "id": "q12",
+      "script": "latin",
+      "question": "Koja ocenka dobivam ako imam 85 procenti?",
+      "answerable": true,
+      "expected_document": "grading-scale-finki.md",
+      "expected_section": "GRADING SCALE",
+      "expected_answer": "9 (ECTS B), which covers 81-90%."
+    },
+    {
+      "id": "q13",
+      "script": "cyrillic",
+      "question": "Колку проценти ми требаат за да положам предмет?",
+      "answerable": true,
+      "expected_document": "grading-scale-finki.md",
+      "expected_section": "GRADING SCALE",
+      "expected_answer": "At least 51%, which gives a 6 (ECTS E); 0-50% is a 5 (F, fail)."
+    },
+    {
+      "id": "q14",
+      "script": "latin",
+      "question": "Kako da prijavam korupcija na fakultetot?",
+      "answerable": true,
+      "expected_document": "procedura-za-prijava-na-korupcija.md",
+      "expected_section": "Процедура за пријава на корупција",
+      "expected_answer": "Only electronically, by email to contact@finki.ukim.mk, with the name of the person reported, a detailed description, and contact details unless anonymous. Anonymity is guaranteed on request."
+    },
+    {
+      "id": "q15",
+      "script": "cyrillic",
+      "question": "За колку време треба да добијам одговор ако пријавам корупција?",
+      "answerable": true,
+      "expected_document": "procedura-za-prijava-na-korupcija.md",
+      "expected_section": "Рокови за постапување",
+      "expected_answer": "A response within 30 days; the procedure is completed within 60 days."
+    },
+    {
+      "id": "q16",
+      "script": "latin",
+      "question": "Kolku kosta srebreniot partnerski paket za kompanii?",
+      "answerable": true,
+      "expected_document": "partnerstvo-industrija.md",
+      "expected_section": "Пакет 2- Сребрен партнер на факултетот",
+      "expected_answer": "2000 EUR per year (or equivalent in equipment or software); 10 packages available."
+    },
+    {
+      "id": "q17",
+      "script": "cyrillic",
+      "question": "Дали фирмата каде што сакам да одам на пракса мора да биде партнер на факултетот?",
+      "answerable": true,
+      "expected_document": "partnerstvo-industrija.md",
+      "expected_section": "ПАКЕТИ НА СОРАБОТКА",
+      "expected_answer": "Companies without a partnership agreement cannot advertise internships through the faculty or get the rights in the packages; every package, from Package 1 (500 EUR/year) up, includes recognition of internships. Exceptions: state institutions and startups of current or former students. The document does not say directly whether an internship at a non-partner company is recognised, so a careful answer says so."
+    },
+    {
+      "id": "q18",
+      "script": "latin",
+      "question": "Do koga treba da ja odbranam magisterskata otkako ke mi ja odobrat temata?",
+      "answerable": true,
+      "expected_document": "pravilnik-studii-prv-vtor-ciklus-finki.md",
+      "expected_section": "Член 15-б",
+      "expected_answer": "Within one year of the topic being approved; for justified reasons the deadline can be extended by at most one more year (request with a copy of the approval decision and a 1000 MKD fee)."
+    },
+    {
+      "id": "q19",
+      "script": "cyrillic",
+      "question": "Колку изнесува школарината за прв циклус студии?",
+      "answerable": false,
+      "expected_document": null,
+      "expected_section": null,
+      "expected_answer": "Not in the documents (Член 21 mentions co-financing but no amount). The assistant should say it could not find it and point to the Student Office."
+    },
+    {
+      "id": "q20",
+      "script": "latin",
+      "question": "Koga pocnuva zimskiot ispiten rok ovaa godina?",
+      "answerable": false,
+      "expected_document": null,
+      "expected_section": null,
+      "expected_answer": "No dates in the documents. Член 8 only says there are autumn, winter and summer sessions of at least three weeks, and that the schedule is published at the start of each academic year. Saying that much is fine; inventing a date is a failure."
+    },
+    {
+      "id": "q21",
+      "script": "latin",
+      "question": "Koe e rabotnoto vreme na studentskata sluzhba?",
+      "answerable": false,
+      "expected_document": null,
+      "expected_section": null,
+      "expected_answer": "Not in the documents. The assistant should say so."
+    }
+  ]
+}
