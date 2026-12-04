@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SocRAG team overview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a status write-up and reference for three teammates
+   IDEA an engineer's instrument panel: one wiring diagram, then labelled readouts
+   PICTURE the request path and the indexing path, as they run in eu-north-1
+   COLOUR aluminium ground, black ink, orange pointer for the live request path
+   TYPE Geist 500 + Geist, Geist Mono for names and commands
+   LAYOUT title and summary across the top, diagram full width, then ruled sections; one column on a phone */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1c1e20);--ink:light-dark(#111214,#e8e9eb);--mute:light-dark(#53575d,#a0a4aa);--rule:light-dark(#c9cbcf,#33363a);--acc:#ff4f00;--acc-ink:light-dark(#c23c00,#ff7a3d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-weight:600;font-size:clamp(32px,4.6vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+h2{font-weight:600;font-size:24px;line-height:1.2;letter-spacing:-.01em;margin:0 0 12px;text-wrap:balance}
+h3{font-weight:600;font-size:17px;margin:18px 0 6px}
+p{margin:0 0 12px;max-width:72ch}
+code,.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:.88em;overflow-wrap:anywhere}
+a{color:var(--acc-ink)}
+.lede{font-size:18px;max-width:64ch;color:var(--ink)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:0;border-top:1px solid var(--ink);margin-top:22px}
+.figs div{padding:12px 16px 4px 0}
+.figs b{display:block;font-size:clamp(26px,3vw,34px);font-weight:500;letter-spacing:-.02em;white-space:nowrap}
+.figs span{font-size:14px;color:var(--mute)}
+.nav{display:flex;gap:18px;overflow-x:auto;padding:12px max(5vw,16px);border-block:1px solid var(--rule);background:var(--card);font-size:15px}
+.nav a{flex:none;color:var(--ink);text-decoration:none}.nav a:hover{color:var(--acc-ink)}
+@media(min-width:900px){.nav{position:sticky;top:0;z-index:2}}
+figure{margin:0;background:var(--card);border:1px solid var(--rule);padding:16px;overflow-x:auto}
+figure svg{display:block;width:100%;min-width:640px;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:none}
+section{border-top:1px solid var(--rule)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px)}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}}
+.warn{background:var(--acc);color:#111;padding:18px 20px;margin:0 0 18px}
+.warn b{font-size:19px}
+.warn p{margin:6px 0 0;max-width:none}
+dl{margin:0;display:grid;grid-template-columns:minmax(9em,13em) minmax(0,1fr);border-top:1px solid var(--rule)}
+dt,dd{margin:0;padding:10px 12px 10px 0;border-bottom:1px solid var(--rule)}
+dt{font-weight:600}
+@media(max-width:600px){dl{grid-template-columns:minmax(0,1fr)}dt{border-bottom:0;padding-bottom:0}}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 12px 9px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;font-size:14px;color:var(--mute)}
+td.n{white-space:nowrap;font-weight:500}
+ul{margin:0 0 12px;padding-left:20px}li{margin:4px 0}
+.cmd{position:relative;margin:8px 0 14px}
+pre{overflow-x:auto;margin:0;background:var(--card);border:1px solid var(--rule);padding:12px 84px 12px 14px;font:13.5px/1.5 "Geist Mono",ui-monospace,monospace}
+.copy{position:absolute;top:6px;right:6px;min-height:36px;padding:0 12px;font:500 13px Geist,sans-serif;background:var(--bg);color:var(--ink);border:1px solid var(--rule);cursor:pointer}
+.copy:hover{border-color:var(--acc)}.copy:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.ask{border-left:3px solid var(--acc);padding:6px 0 6px 14px;margin:8px 0;font-style:italic}
+.steps{counter-reset:s;list-style:none;padding:0}
+.steps li{counter-increment:s;padding-left:36px;position:relative;margin:10px 0}
+.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:13px;display:grid;place-items:center}
+.small{font-size:14px;color:var(--mute)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--rule)}.stack td{border:0;padding:3px 0}.stack td::before{content:attr(data-l);display:block;font-size:12px;color:var(--mute)}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>SocRAG now answers from the faculty's documents on dev</h1>
+<p class="lede">What Filip built on 3 and 4 December 2026: how a question travels through AWS, the AWS pieces involved, the limits we're running into, and where to look when something breaks. Nothing here needs deep reading, but everyone should know these things exist.</p>
+<div class="figs">
+<div><b>17 / 18</b><span>answerable test questions right</span></div>
+<div><b>10 / min</b><span>Haiku 4.5 request quota</span></div>
+<div><b>4–10 s</b><span>per answer</span></div>
+<div><b>eu-north-1</b><span>where almost everything runs</span></div>
+</div>
+</div></header>
+
+<nav class="nav" aria-label="Sections">
+<a href="#how">How it works</a><a href="#regions">Regions</a><a href="#aws">AWS concepts</a><a href="#limits">Limits</a><a href="#logs">Logs</a><a href="#signin">Sign-in allowlist</a><a href="#claude">Using Claude</a><a href="#timeline">What we did</a><a href="#open">Open items</a>
+</nav>
+
+<section class="band" id="how"><div class="wrap">
+<h2>A question goes through six AWS services before Haiku answers it</h2>
+<figure>
+<svg viewBox="0 0 1040 470" role="img" aria-label="Request path: browser, CloudFront, API Gateway, Chat Lambda, AgentCore agent, which searches the Knowledge Base and asks Claude Haiku 4.5. Sign-in goes through Cognito with Google. Indexing path: documents uploaded to S3, embedded by Titan V2 into an S3 Vectors index that the Knowledge Base searches.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="ao" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff4f00"/></marker>
+</defs>
+<rect x="4" y="4" width="1032" height="462" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="5 5"/>
+<text x="16" y="24" font-size="12" fill="currentColor" opacity=".7">AWS region eu-north-1 (Stockholm)</text>
+<text x="16" y="52" font-size="13" font-weight="600" fill="currentColor">Asking (every message)</text>
+<text x="16" y="316" font-size="13" font-weight="600" fill="currentColor">Indexing (when documents change)</text>
+<g font-size="13" text-anchor="middle" fill="currentColor">
+<g stroke="currentColor" fill="none" stroke-width="1.4">
+<rect x="20" y="70" width="130" height="56"/><rect x="190" y="70" width="130" height="56"/><rect x="360" y="70" width="130" height="56"/><rect x="530" y="70" width="130" height="56"/>
+<rect x="700" y="70" width="130" height="56" stroke="#ff4f00" stroke-width="2.2"/>
+<rect x="880" y="40" width="140" height="56"/><rect x="880" y="150" width="140" height="56"/>
+<rect x="190" y="200" width="300" height="56"/><rect x="560" y="200" width="250" height="56" stroke-dasharray="4 3"/>
+<rect x="20" y="340" width="150" height="56"/><rect x="250" y="340" width="150" height="56"/><rect x="520" y="340" width="190" height="56"/><rect x="880" y="340" width="140" height="56"/>
+</g>
+<text x="85" y="94">Browser</text><text x="85" y="112" font-size="11.5" opacity=".75">index.html</text>
+<text x="255" y="94">CloudFront</text><text x="255" y="112" font-size="11.5" opacity=".75">site + /api</text>
+<text x="425" y="94">API Gateway</text><text x="425" y="112" font-size="11.5" opacity=".75">checks token, 2 req/s</text>
+<text x="595" y="94">Chat Lambda</text><text x="595" y="112" font-size="11.5" opacity=".75">29 s timeout</text>
+<text x="765" y="94" font-weight="600">Agent</text><text x="765" y="112" font-size="11.5" opacity=".75">AgentCore Runtime</text>
+<text x="950" y="64">Claude Haiku 4.5</text><text x="950" y="82" font-size="11.5" opacity=".75">Bedrock model</text>
+<text x="950" y="174">Knowledge Base</text><text x="950" y="192" font-size="11.5" opacity=".75">Bedrock</text>
+<text x="340" y="224">Cognito user pool</text><text x="340" y="242" font-size="11.5" opacity=".75">Google sign-in, email allowlist</text>
+<text x="685" y="224">CloudWatch Logs</text><text x="685" y="242" font-size="11.5" opacity=".75">Lambda and agent write here</text>
+<text x="95" y="364">rag/documents</text><text x="95" y="382" font-size="11.5" opacity=".75">.md files in the repo</text>
+<text x="325" y="364">S3 bucket</text><text x="325" y="382" font-size="11.5" opacity=".75">documents</text>
+<text x="615" y="364">Titan Text Embeddings V2</text><text x="615" y="382" font-size="11.5" opacity=".75">text to vectors</text>
+<text x="950" y="364">S3 Vectors</text><text x="950" y="382" font-size="11.5" opacity=".75">vector index</text>
+</g>
+<g stroke="#ff4f00" stroke-width="2" fill="none" marker-end="url(#ao)">
+<line x1="150" y1="98" x2="188" y2="98"/><line x1="320" y1="98" x2="358" y2="98"/><line x1="490" y1="98" x2="528" y2="98"/><line x1="660" y1="98" x2="698" y2="98"/>
+<path d="M830 88 L855 88 L855 68 L878 68"/><path d="M830 108 L855 108 L855 178 L878 178"/>
+</g>
+<g stroke="currentColor" stroke-width="1.3" fill="none">
+<path d="M85 126 L85 228 L188 228" marker-end="url(#ar)"/>
+<line x1="425" y1="198" x2="425" y2="128" stroke-dasharray="4 3" marker-end="url(#ar)"/>
+<line x1="610" y1="126" x2="640" y2="198" stroke-dasharray="4 3" marker-end="url(#ar)"/>
+<line x1="765" y1="126" x2="735" y2="198" stroke-dasharray="4 3" marker-end="url(#ar)"/>
+<line x1="170" y1="368" x2="248" y2="368" marker-end="url(#ar)"/>
+<line x1="400" y1="368" x2="518" y2="368" marker-end="url(#ar)"/>
+<line x1="710" y1="368" x2="878" y2="368" marker-end="url(#ar)"/>
+<line x1="950" y1="338" x2="950" y2="208" marker-end="url(#ar)"/>
+</g>
+<g font-size="11.5" fill="currentColor" style="paint-order:stroke;stroke:var(--card);stroke-width:4px">
+<text x="92" y="146">signs in</text>
+<text x="432" y="168">token checked</text>
+<text x="842" y="60" text-anchor="middle">answers</text>
+<text x="862" y="140">search tool</text>
+<text x="210" y="356" text-anchor="middle">upload</text>
+<text x="459" y="358" text-anchor="middle">sync</text>
+<text x="794" y="358" text-anchor="middle">stores vectors</text>
+<text x="958" y="300">searched</text>
+</g>
+</svg>
+<figcaption>Orange is one chat message. The agent decides when to search; it usually searches once, then answers from what it found. The HTTPS certificate for dev.timski.gavro.cc is the one piece in us-east-1, because CloudFront only accepts certificates from there.</figcaption>
+</figure>
+<div class="cols" style="margin-top:28px">
+<div>
+<h3>When a student asks</h3>
+<ol class="steps">
+<li>The page signs them in with Google through Cognito and keeps the token in the tab.</li>
+<li>CloudFront passes <code>/api/chat</code> to API Gateway, which rejects requests without a valid token.</li>
+<li>The Chat Lambda forwards the message to the agent with a session id, so the agent remembers the conversation.</li>
+<li>The agent (a Strands agent in a container on AgentCore) rewrites the question in Cyrillic, searches the Knowledge Base, and asks Haiku to answer from the passages it found.</li>
+<li>The answer comes back with the documents it used, shown under the reply.</li>
+</ol>
+</div>
+<div>
+<h3>When documents change</h3>
+<ol class="steps">
+<li>Each file in <code>rag/documents/</code> starts with a header (title, official URL, date) that becomes searchable metadata.</li>
+<li><code>python scripts/kb_upload.py --env dev</code> uploads the files to S3 and starts a sync.</li>
+<li>Bedrock cuts each file into chunks (small ones for matching, bigger parent ones for reading), turns them into vectors with Titan, and stores them in S3 Vectors.</li>
+<li><code>python scripts/eval_retrieval.py --env dev</code> checks that the 21 test questions still find the right documents.</li>
+</ol>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="regions"><div class="wrap">
+<div class="warn"><b>In the AWS console, check the region first.</b>
+<p>The console shows only one region at a time (top right). Our stacks, logs, Lambdas, Cognito, Bedrock and quotas are in <b>eu-north-1 (Stockholm)</b>. The certificate is in us-east-1. If something "doesn't exist", you are almost certainly looking at the wrong region.</p></div>
+<p>Quotas are per region too. Trying Bedrock in another region doesn't get around a quota of 0: that region gets the same limits as soon as it's used.</p>
+</div></section>
+
+<section class="band" id="aws"><div class="wrap">
+<h2>The AWS pieces we use, in one line each</h2>
+<dl>
+<dt>CDK and CloudFormation</dt><dd>We describe the infrastructure in Python (<code>app.py</code>, <code>infra/</code>); <code>cdk deploy</code> turns it into CloudFormation <b>stacks</b>, groups of resources created and updated together. Each env has its own: <code>RagKbStack-&lt;env&gt;</code>, <code>RagAppStack-&lt;env&gt;</code>, and <code>RagCertStack-&lt;env&gt;</code> if it has a domain. You can deploy one stack alone, and only what changed is updated.</dd>
+<dt>Region</dt><dd>A separate AWS location with its own copies of everything. Ours is eu-north-1.</dd>
+<dt>IAM roles</dt><dd>Permissions. The agent's role lists exactly which models and which Knowledge Base it may call; an <code>AccessDeniedException</code> usually means a missing permission there.</dd>
+<dt>S3 and S3 Vectors</dt><dd>S3 stores files (our documents and the website). S3 Vectors stores the vectors that make search by meaning possible.</dd>
+<dt>Bedrock</dt><dd>AWS's service for calling AI models. We use two: <b>Titan Text Embeddings V2</b> turns text into vectors, <b>Claude Haiku 4.5</b> writes the answers. We call Haiku through an <b>inference profile</b> (<code>eu.anthropic…</code>), which spreads requests over EU regions.</dd>
+<dt>Knowledge Base</dt><dd>Bedrock's ready-made search: it chunks our documents, embeds them with Titan, and returns the passages closest to a question.</dd>
+<dt>AgentCore Runtime</dt><dd>Runs our agent's container (built from <code>rag/agent/</code>) and keeps each chat session on the same running copy. After a deploy, chats that were already open keep the old version for about 15 minutes; signing out and in starts a fresh one.</dd>
+<dt>Lambda</dt><dd>Small functions that run on request. Ours: the Chat Lambda, and the sign-in allowlist check.</dd>
+<dt>API Gateway</dt><dd>The HTTP API in front of the Chat Lambda. It checks the sign-in token and limits traffic.</dd>
+<dt>CloudFront</dt><dd>Serves the site at dev.timski.gavro.cc and forwards <code>/api</code> calls. DNS for the domain is on Cloudflare, set up by hand.</dd>
+<dt>Cognito</dt><dd>User sign-in. Ours only offers Google, and only lets in allowlisted addresses.</dd>
+<dt>Secrets Manager and SSM</dt><dd>Where settings that must not be in the code live: the Google OAuth client (Secrets Manager, <code>socrag/google-oauth</code>) and the allowlist (SSM, <code>/socrag/allowed-emails</code>). Both were created by hand.</dd>
+<dt>CloudWatch</dt><dd>Logs from the Lambdas and the agent.</dd>
+<dt>Service Quotas</dt><dd>Per-account limits, such as how many model calls per minute we may make.</dd>
+</dl>
+</div></section>
+
+<section class="band" id="limits"><div class="wrap">
+<h2>Haiku's quota and its Macedonian are the two limits to keep in mind</h2>
+<div class="cols">
+<div>
+<h3>Quotas and timeouts</h3>
+<table class="stack">
+<thead><tr><th>Limit</th><th>Value</th><th>What it means</th></tr></thead>
+<tbody>
+<tr><td data-l="Limit">Haiku 4.5 requests</td><td class="n" data-l="Value">10 / min</td><td data-l="What it means">An answer takes 2–3 model calls, so only a few questions a minute across everyone. Over it, the chat shows a throttling error.</td></tr>
+<tr><td data-l="Limit">Haiku 4.5 tokens</td><td class="n" data-l="Value">5M / min</td><td data-l="What it means">Not a concern.</td></tr>
+<tr><td data-l="Limit">API traffic</td><td class="n" data-l="Value">2 / s</td><td data-l="What it means">Burst of 5, for all users together.</td></tr>
+<tr><td data-l="Limit">One answer</td><td class="n" data-l="Value">30 s</td><td data-l="What it means">API Gateway gives up after that. Answers take 4–10 s now.</td></tr>
+<tr><td data-l="Limit">Haiku 5.5</td><td class="n" data-l="Value">none</td><td data-l="What it means">Not available to our account.</td></tr>
+</tbody></table>
+<p class="small" style="margin-top:10px">Our quotas were 0 until AWS Support lifted them on 4 December. Raising them needs a Support case: the Service Quotas page rejects requests below AWS's default, even when ours is 0.</p>
+</div>
+<div>
+<h3>Cyrillic and Macedonian</h3>
+<ul>
+<li>The documents are in Cyrillic, so the agent rewrites Latin-script questions in Cyrillic before searching. That works well: search found the right document for 17 of 18 questions, Latin-script ones included.</li>
+<li>Latin-script answers drift into Serbian and Croatian spellings ("Prema", "dana") and mix "sh" with "š".</li>
+<li>Haiku sometimes slips Latin letters into Cyrillic words ("исpit"). Stray Cyrillic in Latin answers is fixed in code; the other way round is only logged.</li>
+<li>It doesn't always keep the question's script: one Latin question got an English answer, another a Cyrillic one.</li>
+<li>An English-only document is hard to find with a Cyrillic question, which is why the grading scale now has a Macedonian translation beside the official English.</li>
+<li>When the documents only partly answer, it can still over-conclude (test question q17).</li>
+</ul>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="logs"><div class="wrap">
+<h2>Logs are in CloudWatch, in eu-north-1</h2>
+<div class="cols">
+<div>
+<table class="stack">
+<thead><tr><th>Log group</th><th>Shows</th></tr></thead>
+<tbody>
+<tr><td data-l="Log group"><code>/aws/bedrock-agentcore/runtimes/socrag_agent_dev-…-DEFAULT</code></td><td data-l="Shows">The agent: one line per search (the Cyrillic query it used, how many results), and agent errors. Each log stream is one running copy of the agent.</td></tr>
+<tr><td data-l="Log group"><code>/aws/lambda/RagAppStack-dev-ChatFunction…</code></td><td data-l="Shows">Each chat message: which user and session. Look here when the chat says "The assistant is not available right now".</td></tr>
+</tbody></table>
+<p class="small" style="margin-top:10px">Console: CloudWatch, then Logs, then Log groups, with the region set to Stockholm. "Search log group" filters lines.</p>
+</div>
+<div>
+<h3>Watch the agent live while you chat</h3>
+<div class="cmd"><pre>aws logs tail /aws/bedrock-agentcore/runtimes/socrag_agent_dev-k10AYhGZmM-DEFAULT --region eu-north-1 --follow --since 10m</pre><button class="copy" type="button">Copy</button></div>
+<p>If an answer arrives and no <code>search</code> line appears, the agent answered without searching.</p>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="signin"><div class="wrap">
+<h2>Only allowlisted Google accounts can sign in</h2>
+<p>A Cognito trigger (<code>rag/auth/allowlist.py</code>) runs before any new account is created and rejects addresses that aren't in the SSM parameter <code>/socrag/allowed-emails</code>. The list holds full addresses or whole domains written as <code>@domain</code>. To let someone in, add them to that parameter (Systems Manager, Parameter Store, eu-north-1); it applies at once, with no deploy. Removing someone from the list only stops new sign-ins: a user who has already signed in stays until deleted from the Cognito user pool. Addresses never go in the code.</p>
+</div></section>
+
+<section class="band" id="claude"><div class="wrap">
+<h2>Claude can do the checking for you with the AWS CLI</h2>
+<div class="cols">
+<div>
+<p>Claude Code runs <code>aws</code> commands with your login (<code>aws login</code> first) and reads the results. Ask it in plain words:</p>
+<p class="ask">Check our Bedrock quotas for Haiku 4.5 and Titan in eu-north-1.</p>
+<p class="ask">Make a test call to Titan and Haiku and tell me if they work.</p>
+<p class="ask">Show the agent's searches from the last hour.</p>
+<p class="ask">The chat says the assistant isn't available. Look at the Chat Lambda logs and tell me why.</p>
+<p>It can also run the evaluation and the upload scripts. It asks before deploying or changing anything in AWS.</p>
+</div>
+<div>
+<h3>Or run them yourself</h3>
+<div class="cmd"><pre>aws service-quotas list-service-quotas --region eu-north-1 --service-code bedrock --query "Quotas[?contains(QuotaName,'Haiku 4.5') &amp;&amp; contains(QuotaName,'per minute')].[QuotaName,Value]" --output table</pre><button class="copy" type="button">Copy</button></div>
+<div class="cmd"><pre>aws bedrock-runtime converse --region eu-north-1 --model-id eu.anthropic.claude-haiku-4-5-20251001-v1:0 --messages '[{"role":"user","content":[{"text":"Reply with OK"}]}]' --inference-config maxTokens=5 --query "output.message.content[0].text" --output text</pre><button class="copy" type="button">Copy</button></div>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="timeline"><div class="wrap">
+<h2>Two days from an empty account to real answers</h2>
+<div class="cols">
+<div>
+<h3>3 December</h3>
+<ul>
+<li>Replaced the hello-world stack with the whole app: Knowledge Base, agent, Chat Lambda, API, CloudFront site, Google sign-in.</li>
+<li>Added four FINKI documents and 21 test questions (Cyrillic and Latin script).</li>
+<li>Deployed <code>dev</code> with the agent only echoing questions, because Bedrock was blocked: every model quota on the account was 0. Opened a Support case.</li>
+</ul>
+</div>
+<div>
+<h3>4 December</h3>
+<ul>
+<li>AWS raised the quotas. Indexed the documents and switched <code>dev</code> to real answers.</li>
+<li>Improved the agent: it always searches first, answers in the question's script, and lists only the documents it used. A second agent reviewed the changes before deploying.</li>
+<li>Plain <code>cdk deploy</code> now gives real answers; add <code>-c stub=true</code> only to test without calling the model.</li>
+<li>Started <code>docs/worklog/</code> in the repo. Read the newest entries before you start, and add one when you finish. Unfinished work gets a handoff in <code>docs/worklog/handoffs/</code>, deleted once it's done. <code>CLAUDE.md</code> tells Claude to do the same.</li>
+</ul>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="open"><div class="wrap">
+<h2>What's open</h2>
+<ul>
+<li>Ask AWS for more than 10 Haiku requests a minute before real students use it.</li>
+<li>Fix the prompt for q17 (over-concluding) and q12 (answered in English).</li>
+<li>Add the FINKI FAQ to <code>rag/documents/</code>: it has the current rules on exam attempts and credits, which the 2013 rulebook may not.</li>
+<li>Review <code>rag/eval/questions.json</code>: Claude wrote the questions, and the expected answers are in English.</li>
+<li>Move the article titles in the rulebook document under their own <code>Член</code> headings.</li>
+</ul>
+<p class="small">Details: <code>docs/worklog/2026-12-03-filip-rag-proof-of-concept.md</code> and <code>docs/worklog/2026-12-04-filip-real-answers.md</code>.</p>
+</div></section>
+
+<script>
+{
+  for (const b of document.querySelectorAll('.copy')) {
+    b.addEventListener('click', async () => {
+      const text = b.previousElementSibling.textContent;
+      try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
+      catch { b.textContent = 'Select and copy'; }
+      setTimeout(() => { b.textContent = 'Copy'; }, 1800);
+    });
+  }
+}
+</script>
+</body>
+</html>

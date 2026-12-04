@@ -31,8 +31,8 @@ tags = {"env": env_name, "project": "socrag-v2"}
 
 # RAG proof of concept. Options:
 #   -c model=<Bedrock model or inference profile id>   (default: Haiku 4.5 via the EU profile)
-#   -c stub=false   call the model for real; the default "true" echoes questions
-#                   without calling Bedrock, until the account has model access
+#   -c stub=true    echo questions without calling Bedrock (default: call the model),
+#                   for testing the request path without using model quota
 domain_name = DOMAINS.get(env_name)
 certificate = None
 if domain_name:
@@ -53,7 +53,7 @@ RagAppStack(
     knowledge_base_id=kb.knowledge_base_id,
     knowledge_base_arn=kb.knowledge_base_arn,
     model_id=app.node.try_get_context("model") or "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
-    stub_mode=str(app.node.try_get_context("stub") or "true").lower() != "false",
+    stub_mode=str(app.node.try_get_context("stub") or "false").lower() == "true",
     domain_name=domain_name,
     certificate=certificate,
     env=region,

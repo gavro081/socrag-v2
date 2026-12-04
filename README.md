@@ -128,13 +128,12 @@ Cloudflare, so CDK can't create the records; add them by hand in Cloudflare, bot
   shows the name and value;
 - `dev.timski` CNAME → the `CloudFrontDomain` output of `RagAppStack-<env>`.
 
-### Stub mode
+### Model and stub mode
 
-The agent starts in **stub mode**: it echoes questions without calling a model, so
-the whole request path can be deployed and tested before the account has Bedrock
-model access. To call the model, redeploy with `-c stub=false`. The model defaults to
-Claude Haiku 4.5 through the EU inference profile; change it with
-`-c model=<model or inference profile id>`.
+The agent answers with Claude Haiku 4.5 through the EU inference profile; change the
+model with `-c model=<model or inference profile id>`. Deploy with `-c stub=true` to
+put the agent in **stub mode**, where it echoes questions without calling a model, for
+testing the request path without using model quota.
 
 ## Other commands
 

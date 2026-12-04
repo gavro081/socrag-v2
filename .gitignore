@@ -3,5 +3,4 @@ cdk.out/
 __pycache__/
 *.pyc
 .DS_Store
-docs/
 node_modules/
