@@ -19,7 +19,7 @@
   per-developer envs are gone, and so is `--env` in `kb_upload.py` / `eval_retrieval.py`.
   - New `scripts/agent_local.py` (agent on your machine against the dev KB) and
     `scripts/frontend_local.py` (site on localhost:8000, sign-in and API from dev).
-  - Cognito allows `http://localhost:8000/` as a callback (needs a `RagAppStack-dev` deploy).
+  - Cognito allows `http://localhost:8000/` as a callback (deployed; full Google sign-in on localhost not tried yet).
   - Sandbox stacks for personal extra resources: `infra/sandboxes/<name>.py`, `-c sandbox=<name>`.
   - Also fixed: `eval_retrieval.py --answers` now waits 20 s between questions (quota).
 - CLAUDE.md: the project is research only, never production.
