@@ -57,6 +57,12 @@ overviews for the team). `docs/artifacts/README.md` lists each file with its art
   looks relevant, name it and ask before reading it. Reading `docs/artifacts/README.md` is fine.
 - When an artifact is updated, edit its file here and republish the same artifact, so the repo and
   the link stay in step. Only the artifact's owner can republish it; otherwise ask them.
+- At the end of a working session, after writing the work log entry, suggest a team update
+  artifact covering what is new and what changed. Before writing it, ask the developer whether
+  there is anything they want included. By default it covers: what changed and why, a short
+  explanation of any AWS services that were added or changed, new limits or quotas, where to look
+  (console region, CloudWatch logs), and what is still open. `team-overview.html` is the model
+  for style and depth. Save the source in `docs/artifacts/` and add it to the README there.
 
 ## How we work
 
