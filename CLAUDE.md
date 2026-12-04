@@ -3,26 +3,34 @@
 RAG chat assistant that answers FINKI students' questions from the faculty's official
 documents (mostly Macedonian Cyrillic). AWS CDK (Python), region **eu-north-1**.
 
+This is a small research project, not a product: it ends with benchmarks and will never go to
+production. Keep the setup simple and don't add production concerns (prod stages, HA, scaling).
+
 ## Layout
 
-- `app.py`: CDK entry. `ALLOWED_ENVS` (dev, filip, dimitar, andrej) and `DOMAINS` (custom domains per env).
+- `app.py`: CDK entry. Builds the one shared `dev` environment, plus a teammate's sandbox with `-c sandbox=<name>`.
 - `infra/rag_kb_stack.py`: documents bucket, S3 Vectors index, Bedrock Knowledge Base (Titan V2, hierarchical chunking).
 - `infra/rag_app_stack.py`: AgentCore Runtime agent, Chat Lambda, HTTP API (Cognito JWT, throttled), CloudFront, Cognito with Google.
-- `infra/cert_stack.py`: us-east-1 ACM certificate for an env's custom domain.
+- `infra/cert_stack.py`: us-east-1 ACM certificate for dev.timski.gavro.cc.
+- `infra/sandbox_stack.py` + `infra/sandboxes/<name>.py`: personal sandbox stacks (start from `_template.py`).
 - `rag/agent/`: Strands agent (container, linux/arm64) with one tool that searches the Knowledge Base.
 - `rag/chat_lambda/`, `rag/auth/allowlist.py` (Cognito pre sign-up trigger), `rag/frontend/index.html` (single file, no build).
 - `rag/documents/`: source documents; each starts with a `<!-- title: ... | authority_url: ... -->` header that `scripts/kb_upload.py` turns into metadata.
 - `rag/eval/questions.json` + `scripts/eval_retrieval.py`: test questions and evaluation.
+- `scripts/agent_local.py`, `scripts/frontend_local.py`: run the agent / the frontend locally against `dev`.
 - `docs/worklog/`: session reports and handoffs; `docs/artifacts/`: sources of published claude.ai pages.
+- `docs/decisions.md`: open questions for the team to decide, and what was decided. Add to it when a choice comes up that the team should make together.
 
 ## Commands
 
 ```bash
 source .venv/bin/activate              # requirements include boto3[crt], needed for `aws login` credentials
-cdk deploy --all -c env=<env>          # Docker must be running; deploys RagCertStack (if domain), RagKbStack, RagAppStack
-cdk deploy --all -c env=dev -c stub=true    # stub mode: echo questions, no model calls
-python scripts/kb_upload.py --env <env>     # upload documents + sync the Knowledge Base
-python scripts/eval_retrieval.py --env <env> [--answers]
+python scripts/agent_local.py "question"   # agent on your machine, shared KB (needs rag/agent/requirements.txt)
+python scripts/frontend_local.py           # frontend on localhost:8000, sign-in and API from dev
+python scripts/eval_retrieval.py [--answers]
+cdk deploy --all                           # dev (Docker must be running); -c model=<id>, -c stub=true
+cdk deploy Sandbox-<name> -c sandbox=<name>
+python scripts/kb_upload.py                # upload documents + sync the shared Knowledge Base
 ```
 
 ## Current state
@@ -31,6 +39,16 @@ python scripts/eval_retrieval.py --env <env> [--answers]
 - Bedrock works in eu-north-1, but Haiku 4.5 is limited to 10 requests/minute.
 - Default model: `eu.anthropic.claude-haiku-4-5-20251001-v1:0` (Haiku 5.5 is not available to the account).
 - The latest details are in `docs/worklog/`.
+
+## Environments
+
+- There is one shared environment, `dev` (Knowledge Base, agent runtime, API, site, Cognito, domain).
+  Never add per-developer copies of it: extra Cognito pools, domains and Knowledge Bases are what we avoid.
+- Agent, prompt and frontend changes are tried locally with the scripts above, then go to `main`
+  and are deployed to `dev`.
+- Resources only one teammate needs go in their sandbox stack, which reads the shared values
+  from `self.shared` and must not change the `dev` stacks. Chunking/embedding experiments use a
+  temporary second Knowledge Base there.
 
 ## Work log
 
@@ -89,6 +107,6 @@ overviews for the team). `docs/artifacts/README.md` lists each file with its art
 - Never put secrets or email addresses in code. They live in AWS, created by hand:
   - Secrets Manager `socrag/google-oauth`: Google OAuth client `{client_id, client_secret}`.
   - SSM StringList `/socrag/allowed-emails`: allowlisted emails / `@domains` for sign-in.
-- Deploy `dev` only from an up-to-date `main`; personal envs from your own branch.
+- Deploy `dev` only from an up-to-date `main`; a sandbox from any branch.
 - `cdk.out/` is build output, git-ignored and safe to delete.
 - `skills/aws-emulator/` is a local AWS emulator for SDK tests; it doesn't cover Bedrock, Lambda or IAM.

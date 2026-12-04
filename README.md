@@ -3,20 +3,24 @@
 A chat assistant that answers questions about FINKI's rules from the faculty's own
 documents, defined with AWS CDK (Python) and deployed to **eu-north-1**.
 
-## Environments
+## How we work
 
-Each environment is its own set of stacks (`RagKbStack-<env>` and `RagAppStack-<env>`)
-with its own Knowledge Base, agent and URL.
+SocRAG is a small research project: it will be benchmarked, never run in production.
 
-| Env       | Deployed from        |
-|-----------|----------------------|
-| `dev`     | `main` branch        |
-| `filip`   | `filip` branch       |
-| `dimitar` | `dimitar` branch     |
-| `andrej`  | `andrej` branch      |
+There is **one shared environment, `dev`**, at https://dev.timski.gavro.cc. It holds
+everything: the Knowledge Base and documents, the agent, the API, the site, and sign-in
+(Cognito with Google). Nobody deploys a copy of it. Copies would each need their own Cognito
+pool, Google redirect URI and Cloudflare record, and separate Knowledge Bases would drift apart.
 
-Any other value is rejected, so a typo can't create a stray stack. To add an
-environment, add it to `ALLOWED_ENVS` in `app.py`.
+- `dev` is deployed only from an up-to-date `main`.
+- Agent and prompt changes are tried **locally** first, against the shared Knowledge Base and
+  Bedrock: `scripts/agent_local.py`.
+- Frontend changes are tried **locally** too, signed in through the shared Cognito:
+  `scripts/frontend_local.py`.
+- Extra resources only one person needs (a Lambda to try out, say) go in that person's
+  **sandbox stack**, next to `dev` rather than in a copy of it. See [Sandbox stacks](#sandbox-stacks).
+- Chunking or embedding experiments rebuild the index, which would break `dev` for everyone:
+  do them on a temporary second Knowledge Base in your sandbox, and delete it afterwards.
 
 ## One-time setup
 
@@ -41,38 +45,65 @@ aws login                 # IAM Identity Center / temporary credentials
 
 ```bash
 source .venv/bin/activate          # every new terminal
-# If using IAM Identity Center:
-aws login                          # when the temporary session expires
-# If using configured IAM user keys, no aws login is needed
-
-# Work on your own branch, deploy to your own env
-git checkout -b <yourname>         # first time; afterwards: git checkout <yourname>
-cdk deploy --all -c env=<yourname> # prints each stack's URLs
-
-git add -A && git commit -m "..."
-git push -u origin <yourname>
+aws login                          # when the temporary session expires (IAM Identity Center)
+git checkout main && git pull
 ```
 
-Then open a pull request into `main`.
+We push straight to `main`; open a pull request only when you want someone on the team to
+review a change.
 
-## Deploying `dev`
+### Trying changes locally
 
-Only from an up-to-date `main`:
+The local scripts need the agent's packages once: `pip install -r rag/agent/requirements.txt`.
+
+```bash
+python scripts/agent_local.py "Колку пати можам да полагам испит?"   # one question
+python scripts/agent_local.py --eval q12,q17 --repeat 3                # test questions, 3 runs each
+python scripts/agent_local.py --model eu.anthropic.claude-sonnet-4-6   # chat with another model
+python scripts/frontend_local.py                                       # site at http://localhost:8000
+```
+
+`agent_local.py` runs `rag/agent/agent.py` on your machine with your edits; `frontend_local.py`
+serves `rag/frontend/` and forwards sign-in and `/api` to `dev`. Both use the real Bedrock
+quota (10 Haiku requests a minute for the whole account), so `agent_local.py` waits 20 s
+between questions.
+
+### Deploying `dev`
+
+Only from an up-to-date `main`, and tell the team: it changes the site for everyone.
 
 ```bash
 git checkout main && git pull
-cdk deploy --all -c env=dev
+cdk deploy --all                   # Docker must be running
+cdk deploy RagAppStack-dev         # or just the agent, API and site
 ```
 
-`--all` deploys both stacks of the environment. To deploy just one, name it instead:
-`cdk deploy RagAppStack-<yourname> -c env=<yourname>`.
+Chats that were open during a deploy keep the old agent for about 15 minutes; sign out and
+in again to get the new one.
+
+### Sandbox stacks
+
+For resources only you need. Copy `infra/sandboxes/_template.py` to
+`infra/sandboxes/<yourname>.py` (`filip`, `dimitar` or `andrej`), add your resources, and:
+
+```bash
+cdk deploy Sandbox-<yourname> -c sandbox=<yourname>
+cdk destroy Sandbox-<yourname> -c sandbox=<yourname>   # when you're done
+```
+
+Your stack gets the shared values (Knowledge Base id and ARN, documents bucket, agent runtime
+ARN, API and site URLs) as `self.shared`, read from the `dev` stacks' outputs. It never
+redeploys or locks the shared stacks. If something there is worth keeping, move it into the
+shared stacks on `main`.
 
 ## RAG proof of concept
 
 | Stack | What it holds |
 |---|---|
-| `RagKbStack-<env>` | Documents bucket, S3 Vectors index, Bedrock Knowledge Base (Titan V2 embeddings, hierarchical chunking) |
-| `RagAppStack-<env>` | Agent on AgentCore Runtime, Chat Lambda, HTTP API (`POST /api/chat`, throttled), frontend on CloudFront |
+| `RagKbStack-dev` | Documents bucket, S3 Vectors index, Bedrock Knowledge Base (Titan V2 embeddings, hierarchical chunking) |
+| `RagAppStack-dev` | Agent on AgentCore Runtime, Chat Lambda, HTTP API (`POST /api/chat`, throttled), frontend on CloudFront, Cognito |
+| `RagCertStack-dev` | HTTPS certificate for dev.timski.gavro.cc (us-east-1, because CloudFront needs it there) |
+| `Sandbox-<name>` | A teammate's own extra resources (optional) |
 
 | Path | What it is |
 |---|---|
@@ -82,25 +113,27 @@ cdk deploy --all -c env=dev
 | `rag/frontend/` | Single-page chat UI |
 | `rag/eval/questions.json` | Test questions with expected documents and answers |
 | `scripts/kb_upload.py` | Uploads the documents with their metadata and syncs the Knowledge Base |
-| `scripts/eval_retrieval.py` | Runs the test questions against the Knowledge Base (and the agent with `--answers`) |
+| `scripts/eval_retrieval.py` | Runs the test questions against the Knowledge Base (and the deployed agent with `--answers`) |
+| `scripts/agent_local.py` | Runs the agent locally against the shared Knowledge Base |
+| `scripts/frontend_local.py` | Serves the frontend locally against the shared sign-in and API |
+| `infra/sandboxes/` | Sandbox stacks, one file per teammate |
 
 Docker must be running: the agent image is built for linux/arm64 during deploy.
 
 ```bash
-cdk deploy --all -c env=<yourname>
-python scripts/kb_upload.py --env <yourname>          # upload + sync (needs Titan access)
-python scripts/eval_retrieval.py --env <yourname>     # retrieval check (needs Titan access)
+python scripts/kb_upload.py           # upload the documents + sync (changes dev for everyone)
+python scripts/eval_retrieval.py      # does each test question find the right document?
 ```
 
-### Sign-in (one-time setup per AWS account)
+### Sign-in (one-time setup, already done)
 
 Only signed-in users can call the API. Sign-in is through Cognito with **Google** as the
 only option, and only email addresses on an allowlist can get in. Two things are created
 by hand, never in code, before the first deploy:
 
 1. A Google OAuth client (Google Cloud Console → APIs & Services → Credentials → OAuth
-   client ID → Web application). Add `https://socrag-<env>.auth.eu-north-1.amazoncognito.com/oauth2/idpresponse`
-   as an authorized redirect URI for every environment. Store its ID and secret:
+   client ID → Web application). Add `https://socrag-dev.auth.eu-north-1.amazoncognito.com/oauth2/idpresponse`
+   as an authorized redirect URI. Store its ID and secret:
 
    ```bash
    aws secretsmanager create-secret --region eu-north-1 --name socrag/google-oauth \
@@ -115,18 +148,20 @@ by hand, never in code, before the first deploy:
    ```
 
    Changes apply to the next sign-in. Someone already signed in stays until their user is
-   deleted from the `socrag-<env>` user pool.
+   deleted from the `socrag-dev` user pool.
 
 ### Custom domain
 
-`dev` is served at `dev.timski.gavro.cc` (set in `DOMAINS` in `app.py`). The DNS is on
+`dev` is served at `dev.timski.gavro.cc` (`DOMAIN_NAME` in `app.py`). The DNS is on
 Cloudflare, so CDK can't create the records; add them by hand in Cloudflare, both as
 **DNS only** (grey cloud):
 
-- the certificate validation CNAME. `RagCertStack-<env>` (us-east-1) waits during deploy
+- the certificate validation CNAME. `RagCertStack-dev` (us-east-1) waits during deploy
   until it exists; `aws acm describe-certificate --region us-east-1 --certificate-arn <arn>`
   shows the name and value;
-- `dev.timski` CNAME → the `CloudFrontDomain` output of `RagAppStack-<env>`.
+- `dev.timski` CNAME → the `CloudFrontDomain` output of `RagAppStack-dev`.
+
+Only Filip has access to Cloudflare and to the Google OAuth client.
 
 ### Model and stub mode
 
@@ -138,6 +173,6 @@ testing the request path without using model quota.
 ## Other commands
 
 ```bash
-cdk diff --all -c env=<yourname>   # preview changes before deploying
-cdk destroy --all -c env=<yourname> # delete your environment
+cdk diff --all                     # preview changes to dev before deploying
+cdk diff Sandbox-<yourname> -c sandbox=<yourname>
 ```

@@ -26,7 +26,7 @@ Copy this:
 ```markdown
 # <topic>
 
-**Who / when:** <name>, <date> · **Branch / env:** <branch>, <env>
+**Who / when:** <name>, <date> · **Branch:** <branch> (and sandbox, if any)
 
 ## Done
 - <what changed, and where: file, stack, AWS resource>

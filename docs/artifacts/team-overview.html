@@ -156,9 +156,9 @@ pre{overflow-x:auto;margin:0;background:var(--card);border:1px solid var(--rule)
 <h3>When documents change</h3>
 <ol class="steps">
 <li>Each file in <code>rag/documents/</code> starts with a header (title, official URL, date) that becomes searchable metadata.</li>
-<li><code>python scripts/kb_upload.py --env dev</code> uploads the files to S3 and starts a sync.</li>
+<li><code>python scripts/kb_upload.py</code> uploads the files to S3 and starts a sync.</li>
 <li>Bedrock cuts each file into chunks (small ones for matching, bigger parent ones for reading), turns them into vectors with Titan, and stores them in S3 Vectors.</li>
-<li><code>python scripts/eval_retrieval.py --env dev</code> checks that the 21 test questions still find the right documents.</li>
+<li><code>python scripts/eval_retrieval.py</code> checks that the 21 test questions still find the right documents.</li>
 </ol>
 </div>
 </div>
@@ -173,7 +173,7 @@ pre{overflow-x:auto;margin:0;background:var(--card);border:1px solid var(--rule)
 <section class="band" id="aws"><div class="wrap">
 <h2>The AWS pieces we use, in one line each</h2>
 <dl>
-<dt>CDK and CloudFormation</dt><dd>We describe the infrastructure in Python (<code>app.py</code>, <code>infra/</code>); <code>cdk deploy</code> turns it into CloudFormation <b>stacks</b>, groups of resources created and updated together. Each env has its own: <code>RagKbStack-&lt;env&gt;</code>, <code>RagAppStack-&lt;env&gt;</code>, and <code>RagCertStack-&lt;env&gt;</code> if it has a domain. You can deploy one stack alone, and only what changed is updated.</dd>
+<dt>CDK and CloudFormation</dt><dd>We describe the infrastructure in Python (<code>app.py</code>, <code>infra/</code>); <code>cdk deploy</code> turns it into CloudFormation <b>stacks</b>, groups of resources created and updated together. We have one shared environment, <code>dev</code>: <code>RagKbStack-dev</code>, <code>RagAppStack-dev</code> and <code>RagCertStack-dev</code>. You can deploy one stack alone, and only what changed is updated. Extra resources only you need go in your own <code>Sandbox-&lt;name&gt;</code> stack.</dd>
 <dt>Region</dt><dd>A separate AWS location with its own copies of everything. Ours is eu-north-1.</dd>
 <dt>IAM roles</dt><dd>Permissions. The agent's role lists exactly which models and which Knowledge Base it may call; an <code>AccessDeniedException</code> usually means a missing permission there.</dd>
 <dt>S3 and S3 Vectors</dt><dd>S3 stores files (our documents and the website). S3 Vectors stores the vectors that make search by meaning possible.</dd>
@@ -281,6 +281,8 @@ pre{overflow-x:auto;margin:0;background:var(--card);border:1px solid var(--rule)
 <li>AWS raised the quotas. Indexed the documents and switched <code>dev</code> to real answers.</li>
 <li>Improved the agent: it always searches first, answers in the question's script, and lists only the documents it used. A second agent reviewed the changes before deploying.</li>
 <li>Plain <code>cdk deploy</code> now gives real answers; add <code>-c stub=true</code> only to test without calling the model.</li>
+<li><b>One shared environment:</b> no per-person copies of the Knowledge Base, agent or sign-in. Try agent and prompt changes on your machine with <code>python scripts/agent_local.py "question"</code>, and the site with <code>python scripts/frontend_local.py</code> (localhost:8000, signed in through dev). Personal extra resources go in <code>infra/sandboxes/&lt;name&gt;.py</code>. <code>dev</code> is deployed only from <code>main</code>. SocRAG is a research project: benchmarks at the end, no production.</li>
+<li>Started <code>docs/decisions.md</code> for choices the team makes together; first open one: which model answers (Haiku 4.5 vs Sonnet 4.6, quality vs ~3× cost).</li>
 <li>Started <code>docs/worklog/</code> in the repo. Read the newest entries before you start, and add one when you finish. Unfinished work gets a handoff in <code>docs/worklog/handoffs/</code>, deleted once it's done. <code>CLAUDE.md</code> tells Claude to do the same.</li>
 </ul>
 </div>
@@ -290,7 +292,7 @@ pre{overflow-x:auto;margin:0;background:var(--card);border:1px solid var(--rule)
 <section class="band" id="open"><div class="wrap">
 <h2>What's open</h2>
 <ul>
-<li>Ask AWS for more than 10 Haiku requests a minute before real students use it.</li>
+<li>Ask AWS for more than 10 Haiku requests a minute before the benchmarks.</li>
 <li>Fix the prompt for q17 (over-concluding) and q12 (answered in English).</li>
 <li>Add the FINKI FAQ to <code>rag/documents/</code>: it has the current rules on exam attempts and credits, which the 2013 rulebook may not.</li>
 <li>Review <code>rag/eval/questions.json</code>: Claude wrote the questions, and the expected answers are in English.</li>

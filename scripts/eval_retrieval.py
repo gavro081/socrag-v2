@@ -2,18 +2,19 @@
 """Run rag/eval/questions.json against the Knowledge Base, and optionally the agent.
 
 Retrieval (no chat model needed, only Titan embeddings):
-    python scripts/eval_retrieval.py --env filip
+    python scripts/eval_retrieval.py
   For each answerable question, shows where the expected document ranks in the top 5
   results, then hit@1 / hit@5 per script (Cyrillic vs Latin). For unanswerable
   questions it shows the best score, to see how "no answer" looks in scores.
 
 Answers (needs the chat model; read them by hand against expected_answer):
-    python scripts/eval_retrieval.py --env filip --answers
+    python scripts/eval_retrieval.py --answers
 """
 
 import argparse
 import json
 import sys
+import time
 import uuid
 from collections import defaultdict
 from pathlib import Path
@@ -23,6 +24,7 @@ import boto3
 REGION = "eu-north-1"
 QUESTIONS = Path(__file__).resolve().parents[1] / "rag" / "eval" / "questions.json"
 TOP_K = 5
+ANSWER_PAUSE = 20  # seconds between questions sent to the agent
 
 
 def stack_outputs(stack: str) -> dict:
@@ -68,7 +70,9 @@ def eval_retrieval(env: str, questions: list[dict]) -> None:
 def eval_answers(env: str, questions: list[dict]) -> None:
     runtime_arn = stack_outputs(f"RagAppStack-{env}")["AgentRuntimeArn"]
     client = boto3.client("bedrock-agentcore", region_name=REGION)
-    for q in questions:
+    for i, q in enumerate(questions):
+        if i:
+            time.sleep(ANSWER_PAUSE)  # an answer takes 2-3 model calls; the quota is 10 a minute
         response = client.invoke_agent_runtime(
             agentRuntimeArn=runtime_arn,
             qualifier="DEFAULT",
@@ -86,15 +90,14 @@ def eval_answers(env: str, questions: list[dict]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--env", required=True, help="environment name, e.g. filip")
     parser.add_argument("--answers", action="store_true", help="also ask the deployed agent each question")
     args = parser.parse_args()
 
     questions = json.loads(QUESTIONS.read_text(encoding="utf-8"))["questions"]
-    eval_retrieval(args.env, questions)
+    eval_retrieval("dev", questions)
     if args.answers:
         print()
-        eval_answers(args.env, questions)
+        eval_answers("dev", questions)
     return 0
 
 

@@ -41,6 +41,7 @@ LAMBDA_BOTO3 = "boto3==1.44.3"  # bundled: the runtime's boto3 may lack bedrock-
 #   SSM StringList parameter: allowed emails and/or @domains
 GOOGLE_SECRET_NAME = "socrag/google-oauth"
 ALLOWLIST_PARAMETER = "/socrag/allowed-emails"
+LOCAL_FRONTEND_URL = "http://localhost:8000/"  # scripts/frontend_local.py
 
 
 @jsii.implements(ILocalBundling)
@@ -285,8 +286,11 @@ class RagAppStack(Stack):
             o_auth=cognito.OAuthSettings(
                 flows=cognito.OAuthFlows(authorization_code_grant=True),
                 scopes=[cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE],
-                callback_urls=site_urls,
-                logout_urls=site_urls,
+                # The localhost URL lets scripts/frontend_local.py sign in against this pool.
+                # Google only ever redirects to the Cognito domain, so the Google client
+                # doesn't need it.
+                callback_urls=site_urls + [LOCAL_FRONTEND_URL],
+                logout_urls=site_urls + [LOCAL_FRONTEND_URL],
             ),
             access_token_validity=Duration.hours(1),
             id_token_validity=Duration.hours(1),

@@ -7,9 +7,11 @@ The header is removed from the uploaded text (so it is not embedded as content) 
 its useful fields are written to <name>.md.metadata.json, which Bedrock stores with
 every chunk of that document.
 
-    python scripts/kb_upload.py --env filip            # upload, sync, wait
-    python scripts/kb_upload.py --env filip --dry-run  # show what would be uploaded
-    python scripts/kb_upload.py --env filip --no-sync  # upload only
+This changes the shared dev Knowledge Base for everyone: run it from an up-to-date main.
+
+    python scripts/kb_upload.py            # upload, sync, wait
+    python scripts/kb_upload.py --dry-run  # show what would be uploaded
+    python scripts/kb_upload.py --no-sync  # upload only
 """
 
 import argparse
@@ -38,9 +40,9 @@ FIELDS = {
 UNKNOWN_VALUES = {"", "unresolved", "none"}
 
 
-def stack_outputs(env: str) -> dict:
+def stack_outputs() -> dict:
     cfn = boto3.client("cloudformation", region_name=REGION)
-    stack = cfn.describe_stacks(StackName=f"RagKbStack-{env}")["Stacks"][0]
+    stack = cfn.describe_stacks(StackName="RagKbStack-dev")["Stacks"][0]
     return {o["OutputKey"]: o["OutputValue"] for o in stack.get("Outputs", [])}
 
 
@@ -60,7 +62,7 @@ def prepare(path: Path) -> tuple[str, dict]:
     return text, attributes
 
 
-def sync(env: str, outputs: dict) -> int:
+def sync(outputs: dict) -> int:
     agent = boto3.client("bedrock-agent", region_name=REGION)
     kb_id, ds_id = outputs["KnowledgeBaseId"], outputs["DataSourceId"]
     job = agent.start_ingestion_job(knowledgeBaseId=kb_id, dataSourceId=ds_id)["ingestionJob"]
@@ -79,7 +81,6 @@ def sync(env: str, outputs: dict) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--env", required=True, help="environment name, e.g. filip")
     parser.add_argument("--dry-run", action="store_true", help="print the metadata, upload nothing")
     parser.add_argument("--no-sync", action="store_true", help="upload without starting a sync")
     args = parser.parse_args()
@@ -96,7 +97,7 @@ def main() -> int:
             print(json.dumps(attributes, ensure_ascii=False, indent=2))
         return 0
 
-    outputs = stack_outputs(args.env)
+    outputs = stack_outputs()
     bucket = outputs["DocumentsBucketName"]
     s3 = boto3.client("s3", region_name=REGION)
 
@@ -118,7 +119,7 @@ def main() -> int:
                 s3.delete_object(Bucket=bucket, Key=obj["Key"])
                 print(f"deleted {obj['Key']}")
 
-    return 0 if args.no_sync else sync(args.env, outputs)
+    return 0 if args.no_sync else sync(outputs)
 
 
 if __name__ == "__main__":
