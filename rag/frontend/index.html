@@ -147,6 +147,11 @@
 </header>
 
 <main id="main">
+  <section id="staff-uploads" class="column" hidden aria-label="Staff document uploads">
+    <button id="choose-upload" class="ghost" type="button">Upload Markdown</button>
+    <input id="upload-file" type="file" accept=".md" hidden>
+    <span id="upload-status" role="status"></span>
+  </section>
   <div class="column">
     <section class="card" id="gate" hidden>
       <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h10M5 17h6"/></svg></div>
@@ -244,12 +249,15 @@
   }
 
   function showGate(problem) {
+    $("staff-uploads").hidden = true;
     $("gate").hidden = false; $("empty").hidden = true; form.hidden = true; $("user").hidden = true;
     $("gate-notice").hidden = !problem;
     $("gate-notice").textContent = problem || "";
   }
 
   function showChat() {
+    const groups = claims(token)["cognito:groups"];
+    $("staff-uploads").hidden = !(Array.isArray(groups) && groups.includes("staff"));
     $("gate").hidden = true; form.hidden = false; $("user").hidden = false;
     $("empty").hidden = log.children.length > 0;
     let email = "", name = "";
@@ -366,6 +374,42 @@
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
   });
   $("signin").addEventListener("click", () => signIn());
+  $("choose-upload").addEventListener("click", () => $("upload-file").click());
+  $("upload-file").addEventListener("change", async () => {
+    const file = $("upload-file").files[0];
+    if (!file) return;
+    const status = $("upload-status");
+    $("choose-upload").disabled = true;
+    try {
+      if (!/\.md$/i.test(file.name)) throw new Error("Choose a Markdown (.md) file.");
+      status.textContent = "Preparing upload…";
+      let text;
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); }
+      catch { throw new Error("Choose a UTF-8 Markdown file."); }
+      const match = /^\s*<!--([\s\S]*?)-->\s*/.exec(text);
+      const body = match ? text.slice(match[0].length) : text;
+      if (!body.trim()) throw new Error("The document body is empty.");
+      const bytes = new TextEncoder().encode(body);
+      const hash = await crypto.subtle.digest("SHA-256", bytes);
+      const checksum = btoa(String.fromCharCode(...new Uint8Array(hash)));
+      const res = await fetch("/api/docs/uploads", {
+        method: "POST", headers: {authorization: "Bearer " + token, "content-type": "application/json"},
+        body: JSON.stringify({filename: file.name, header: match ? match[1] : "", checksum}),
+      });
+      if (res.status === 401) return signIn();
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Couldn't prepare the upload.");
+      status.textContent = "Uploading…";
+      const put = await fetch(data.url, {method: "PUT", headers: data.headers, body: bytes});
+      if (!put.ok) throw new Error("Upload failed. Select the file to retry.");
+      status.textContent = "Uploaded. Awaiting Knowledge Base sync.";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      $("choose-upload").disabled = false;
+      $("upload-file").value = "";
+    }
+  });
   $("signout").addEventListener("click", () => signOut());
 
   SUGGESTIONS.forEach(([topic, question]) => {

@@ -16,28 +16,18 @@ This changes the shared dev Knowledge Base for everyone: run it from an up-to-da
 
 import argparse
 import json
-import re
 import sys
 import time
 from pathlib import Path
 
 import boto3
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rag" / "docs_lambda"))
+from markdown_metadata import HEADER, attributes_for
+
 REGION = "eu-north-1"
 DOCUMENTS_DIR = Path(__file__).resolve().parents[1] / "rag" / "documents"
 PREFIX = "documents/"
-
-HEADER = re.compile(r"\A\s*<!--(.*?)-->\s*", re.DOTALL)
-# header field -> metadata attribute stored in the Knowledge Base
-FIELDS = {
-    "title": "title",
-    "authority_url": "source_url",
-    "document_date": "document_date",
-    "current_status": "current_status",
-    "last_verified": "last_verified",
-    "assistant_note": "assistant_note",
-}
-UNKNOWN_VALUES = {"", "unresolved", "none"}
 
 
 def stack_outputs() -> dict:
@@ -49,17 +39,9 @@ def stack_outputs() -> dict:
 def prepare(path: Path) -> tuple[str, dict]:
     """Return the document text without its header, and its metadata attributes."""
     text = path.read_text(encoding="utf-8")
-    attributes = {}
     match = HEADER.match(text)
-    if match:
-        for part in match.group(1).split(" | "):
-            key, sep, value = part.partition(":")
-            key, value = key.strip(), value.strip()
-            if sep and key in FIELDS and value not in UNKNOWN_VALUES:
-                attributes[FIELDS[key]] = value
-        text = text[match.end():]
-    attributes.setdefault("title", path.stem)
-    return text, attributes
+    header = match.group(1) if match else ""
+    return text[match.end():] if match else text, attributes_for(path.name, header)
 
 
 def sync(outputs: dict) -> int:
@@ -86,6 +68,9 @@ def main() -> int:
     args = parser.parse_args()
 
     files = sorted(p for p in DOCUMENTS_DIR.glob("*.md") if p.name != "README.md")
+    if any(p.name.lower().startswith("staff-") for p in files):
+        print("The staff- filename prefix is reserved for browser uploads.", file=sys.stderr)
+        return 1
     if not files:
         print(f"No documents in {DOCUMENTS_DIR}", file=sys.stderr)
         return 1
@@ -115,7 +100,9 @@ def main() -> int:
     # Remove documents that were deleted locally, so the sync drops them too.
     for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=PREFIX):
         for obj in page.get("Contents", []):
-            if obj["Key"] not in uploaded:
+            name = obj["Key"].removeprefix(PREFIX)
+            if ("/" not in name and not name.startswith("staff-")
+                    and name.endswith((".md", ".md.metadata.json")) and obj["Key"] not in uploaded):
                 s3.delete_object(Bucket=bucket, Key=obj["Key"])
                 print(f"deleted {obj['Key']}")
 

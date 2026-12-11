@@ -66,6 +66,7 @@ class RagAppStack(Stack):
         env_name: str,
         knowledge_base_id: str,
         knowledge_base_arn: str,
+        documents_bucket: s3.IBucket,
         model_id: str,
         stub_mode: bool,
         domain_name: str | None = None,
@@ -297,11 +298,26 @@ class RagAppStack(Stack):
         )
         client.node.add_dependency(google)
 
+        authorizer = authorizers.HttpUserPoolAuthorizer("CognitoAuthorizer", user_pool, user_pool_clients=[client])
+        cognito.CfnUserPoolGroup(self, "StaffGroup", user_pool_id=user_pool.user_pool_id, group_name="staff")
+        docs = lambda_.Function(
+            self, "DocsFunction", runtime=lambda_.Runtime.PYTHON_3_13,
+            architecture=lambda_.Architecture.ARM_64, handler="handler.handler",
+            code=lambda_.Code.from_asset(str(RAG / "docs_lambda"), exclude=["__pycache__"]),
+            timeout=Duration.seconds(15), environment={"DOCUMENTS_BUCKET": documents_bucket.bucket_name},
+        )
+        docs.add_to_role_policy(iam.PolicyStatement(
+            actions=["s3:PutObject"], resources=[documents_bucket.arn_for_objects("documents/staff-*")],
+        ))
+        api.add_routes(
+            path="/api/docs/uploads", methods=[apigw.HttpMethod.POST],
+            integration=integrations.HttpLambdaIntegration("Docs", docs), authorizer=authorizer,
+        )
         api.add_routes(
             path="/api/chat",
             methods=[apigw.HttpMethod.POST],
             integration=integrations.HttpLambdaIntegration("Chat", chat),
-            authorizer=authorizers.HttpUserPoolAuthorizer("CognitoAuthorizer", user_pool, user_pool_clients=[client]),
+            authorizer=authorizer,
         )
 
         deployment.BucketDeployment(

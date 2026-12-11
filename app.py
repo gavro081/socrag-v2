@@ -51,12 +51,14 @@ cert_stack = CertStack(
     tags=tags,
 )
 
-kb = RagKbStack(app, f"RagKbStack-{ENV_NAME}", env_name=ENV_NAME, env=region, tags=tags)
+kb = RagKbStack(app, f"RagKbStack-{ENV_NAME}", env_name=ENV_NAME,
+                upload_origins=[f"https://{DOMAIN_NAME}", "http://localhost:8000"], env=region, tags=tags)
 RagAppStack(
     app,
     f"RagAppStack-{ENV_NAME}",
     env_name=ENV_NAME,
     knowledge_base_id=kb.knowledge_base_id,
+    documents_bucket=kb.documents_bucket,
     knowledge_base_arn=kb.knowledge_base_arn,
     model_id=app.node.try_get_context("model") or "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
     stub_mode=str(app.node.try_get_context("stub") or "false").lower() == "true",
