@@ -1,0 +1,51 @@
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f0f2f5; --fg: #111827; --muted: #6b7280;
+  --line: #e3e6eb; --accent: #2f6fe4; --accent-fg: #ffffff; --mine: #2f6fe4; --mine-fg: #ffffff;
+  --error-bg: #fdecec; --error-fg: #a1231b; --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 4px 16px rgba(16, 24, 40, .06);
+  --radius: 14px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117; --surface: #161b22; --surface-2: #1f2630; --fg: #e6e9ef; --muted: #8b95a5;
+    --line: #2a313c; --accent: #6b9cff; --accent-fg: #0d1117; --mine: #2b4f97; --mine-fg: #eef3ff;
+    --error-bg: #3a1d1d; --error-fg: #f4b4ae; --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25);
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  display: flex; flex-direction: column; height: 100dvh;
+}
+button { font: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
+
+/* Header */
+header {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px max(16px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.brand { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.logo { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); flex: none;
+        display: grid; place-items: center; }
+.logo svg { width: 18px; height: 18px; }
+.brand h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+.brand p { margin: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap;
+           overflow: hidden; text-overflow: ellipsis; }
+.user { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--surface-2);
+          display: grid; place-items: center; font-size: 13px; font-weight: 600; flex: none; }
+.user-email { font-size: 13px; color: var(--muted); max-width: 220px; overflow: hidden;
+              text-overflow: ellipsis; white-space: nowrap; }
+.ghost { border: 1px solid var(--line); background: transparent; color: var(--fg);
+         border-radius: 8px; padding: 5px 11px; font-size: 13px; }
+.ghost:hover { background: var(--surface-2); }
+.ghost { text-decoration: none; white-space: nowrap; }
+.brand > div:last-child { min-width: 0; }
+@media (max-width: 760px) {
+  .brand p, .user-email { display: none; }
+}

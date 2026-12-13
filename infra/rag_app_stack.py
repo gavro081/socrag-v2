@@ -26,6 +26,7 @@ from aws_cdk import aws_certificatemanager as acm
 from aws_cdk import aws_cloudfront as cf
 from aws_cdk import aws_cloudfront_origins as origins
 from aws_cdk import aws_cognito as cognito
+from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_ecr_assets as ecr_assets
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_lambda as lambda_
@@ -169,6 +170,18 @@ class RagAppStack(Stack):
         runtime.node.add_dependency(agent_policy)
 
         # ---- Chat Lambda + HTTP API ----------------------------------------------
+        conversations = dynamodb.Table(
+            self, "Conversations",
+            partition_key=dynamodb.Attribute(name="user_id", type=dynamodb.AttributeType.STRING),
+            sort_key=dynamodb.Attribute(name="conversation_id", type=dynamodb.AttributeType.STRING),
+            billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
+        )
+        messages = dynamodb.Table(
+            self, "Messages",
+            partition_key=dynamodb.Attribute(name="conversation_id", type=dynamodb.AttributeType.STRING),
+            sort_key=dynamodb.Attribute(name="message_key", type=dynamodb.AttributeType.STRING),
+            billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
+        )
         chat = lambda_.Function(
             self, "ChatFunction",
             runtime=lambda_.Runtime.PYTHON_3_13,
@@ -176,7 +189,11 @@ class RagAppStack(Stack):
             handler="handler.handler",
             timeout=Duration.seconds(29),  # API Gateway gives up at 30 s
             memory_size=256,
-            environment={"AGENT_RUNTIME_ARN": runtime.attr_agent_runtime_arn},
+            environment={
+                "AGENT_RUNTIME_ARN": runtime.attr_agent_runtime_arn,
+                "CONVERSATIONS_TABLE": conversations.table_name,
+                "MESSAGES_TABLE": messages.table_name,
+            },
             code=lambda_.Code.from_asset(
                 str(RAG / "chat_lambda"),
                 bundling=BundlingOptions(
@@ -193,6 +210,9 @@ class RagAppStack(Stack):
             actions=["bedrock-agentcore:InvokeAgentRuntime"],
             resources=[runtime.attr_agent_runtime_arn, f"{runtime.attr_agent_runtime_arn}/*"],
         ))
+        conversations.grant(chat, "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query",
+                            "dynamodb:DeleteItem", "dynamodb:ConditionCheckItem")
+        messages.grant(chat, "dynamodb:Query", "dynamodb:PutItem", "dynamodb:DeleteItem")
 
         api = apigw.HttpApi(self, "Api", create_default_stage=False)
         api.add_stage(
@@ -304,21 +324,29 @@ class RagAppStack(Stack):
             self, "DocsFunction", runtime=lambda_.Runtime.PYTHON_3_13,
             architecture=lambda_.Architecture.ARM_64, handler="handler.handler",
             code=lambda_.Code.from_asset(str(RAG / "docs_lambda"), exclude=["__pycache__"]),
-            timeout=Duration.seconds(15), environment={"DOCUMENTS_BUCKET": documents_bucket.bucket_name},
+            timeout=Duration.seconds(28), memory_size=256,
+            environment={"DOCUMENTS_BUCKET": documents_bucket.bucket_name},
         )
         docs.add_to_role_policy(iam.PolicyStatement(
-            actions=["s3:PutObject"], resources=[documents_bucket.arn_for_objects("documents/staff-*")],
+            actions=["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+            resources=[documents_bucket.arn_for_objects("documents/staff-*"),
+                       documents_bucket.arn_for_objects("upload-locks/staff-*")],
+        ))
+        docs.add_to_role_policy(iam.PolicyStatement(
+            actions=["s3:ListBucket"], resources=[documents_bucket.bucket_arn],
+            conditions={"StringLike": {"s3:prefix": "documents/staff-*"}},
         ))
         api.add_routes(
             path="/api/docs/uploads", methods=[apigw.HttpMethod.POST],
             integration=integrations.HttpLambdaIntegration("Docs", docs), authorizer=authorizer,
         )
-        api.add_routes(
-            path="/api/chat",
-            methods=[apigw.HttpMethod.POST],
-            integration=integrations.HttpLambdaIntegration("Chat", chat),
-            authorizer=authorizer,
-        )
+        chat_api = integrations.HttpLambdaIntegration("Chat", chat)
+        api.add_routes(path="/api/chat", methods=[apigw.HttpMethod.POST],
+                       integration=chat_api, authorizer=authorizer)
+        api.add_routes(path="/api/conversations", methods=[apigw.HttpMethod.GET],
+                       integration=chat_api, authorizer=authorizer)
+        api.add_routes(path="/api/conversations/{id}", methods=[apigw.HttpMethod.GET, apigw.HttpMethod.DELETE],
+                       integration=chat_api, authorizer=authorizer)
 
         deployment.BucketDeployment(
             self, "DeployFrontend",

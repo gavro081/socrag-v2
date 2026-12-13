@@ -1,6 +1,7 @@
 """The SocRAG agent, served by AgentCore Runtime (POST /invocations, GET /ping on port 8080).
 
 Request:  {"prompt": "How many times can I retake an exam?"}
+Chat Lambda also supplies turn_id and recent completed history for recovery.
 Response: {"answer": "...", "sources": [{"title", "source_url", "score", "excerpt"}]}
 
 Environment:
@@ -36,6 +37,8 @@ Ss. Cyril and Methodius University in Skopje) from the faculty's official docume
 and exam rules, grading, procedures, partnerships with companies, and anything else they cover.
 
 Rules:
+- Use earlier messages to understand references in follow-ups. Verify facts and cite \
+documents using the search results for the current question, even when you answered it before.
 - Call search_faculty_documents before answering any question about the faculty. Never say \
 a question is outside what you can answer without searching first. The documents are in \
 Macedonian Cyrillic, so write search queries in Macedonian Cyrillic. If the question is in \
@@ -130,10 +133,8 @@ def _fix_script(answer: str) -> str:
     return answer
 
 
-def _split_sources(answer: str, sources: list[dict], found: list[dict]) -> tuple[str, list[dict]]:
-    """Remove the SOURCES line (and any inline [S..] labels) from the answer, and keep only
-    the sources it names, out of every source in the session. Falls back to the sources
-    found while answering this question if the line is missing or names no known source."""
+def _split_sources(answer: str, found: list[dict]) -> tuple[str, list[dict]]:
+    """Strip source labels and resolve them only against this question's results."""
     matches = list(SOURCES_LINE.finditer(answer))
     answer_clean = INLINE_LABEL.sub("", SOURCES_LINE.sub("", answer))
     answer_clean = re.sub(r"\n{3,}", "\n\n", answer_clean).strip()
@@ -144,21 +145,24 @@ def _split_sources(answer: str, sources: list[dict], found: list[dict]) -> tuple
     if re.fullmatch(r"[\s*_]*none[\s.*_]*", last.group("labels"), re.IGNORECASE) and not last.group("list"):
         return answer_clean, []
     labels = set(re.findall(r"\bS?(\d+)\b", listed))
-    used = [s for s in sources if s["label"] in labels]
+    used = [s for s in found if s["label"] in labels]
     return answer_clean, used or found
 
 
 app = BedrockAgentCoreApp()
 kb_client = boto3.client("bedrock-agent-runtime", region_name=REGION)
 
-# One agent per session: AgentCore keeps a session on the same instance, so the
-# conversation history survives between messages of the same chat.
-# sources: every document found in the session, labelled S1, S2... in the order found
-# (labels stay valid in later turns, whose history still holds the old results);
-# turn: the labels found while answering the current question; lock: one question at a
-# time per session (the agent and its state aren't safe to share), also guarding the
-# labels when the model runs several searches at once.
-_sessions: dict[str, tuple[Agent, dict]] = {}
+
+class _Session:
+    """Serialize questions even when replacing an out-of-sync Strands agent."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.current: tuple[Agent, dict] | None = None
+        self.last_turn: str | None = None
+
+
+_sessions: dict[str, _Session] = {}
 _sessions_lock = threading.Lock()
 
 
@@ -176,9 +180,10 @@ def _format_results(results: list[dict], state: dict) -> str:
         with state["labels_lock"]:
             source = next((s for s in state["sources"] if s["title"] == title), None)
             if source is None:
-                source = {"label": str(len(state["sources"]) + 1), "title": title,
-                          "source_url": source_url, "score": score, "excerpt": text[:300]}
+                source = {"label": str(len(state["sources"]) + 1), "title": title}
                 state["sources"].append(source)
+            if source["label"] not in state["turn"]:
+                source.update(source_url=source_url, score=score, excerpt=text[:300])
             state["turn"].add(source["label"])
         header = f"[S{source['label']}] {title} (relevance {score})"
         note = metadata.get("assistant_note")
@@ -188,9 +193,8 @@ def _format_results(results: list[dict], state: dict) -> str:
     return "\n\n---\n\n".join(blocks)
 
 
-def _new_agent() -> tuple[Agent, dict]:
-    state: dict = {"sources": [], "turn": set(), "lock": threading.Lock(),
-                   "labels_lock": threading.Lock()}
+def _new_agent(history: list[dict]) -> tuple[Agent, dict]:
+    state: dict = {"sources": [], "turn": set(), "labels_lock": threading.Lock()}
 
     @tool
     def search_faculty_documents(query: str) -> str:
@@ -211,9 +215,16 @@ def _new_agent() -> tuple[Agent, dict]:
         log.info("search %r -> %d results", query, len(response["retrievalResults"]))
         return _format_results(response["retrievalResults"], state)
 
+    # History is plain dialogue. Never replay tool calls, source labels or
+    # additional system instructions from stored messages.
+    messages = []
+    for turn in history:
+        messages.append({"role": "user", "content": [{"text": turn["question"]}]})
+        messages.append({"role": "assistant", "content": [{"text": turn["answer"]}]})
     agent = Agent(
         model=BedrockModel(model_id=MODEL_ID, region_name=REGION, temperature=0.2),
         system_prompt=SYSTEM_PROMPT,
+        messages=messages,
         tools=[search_faculty_documents],
         callback_handler=None,
     )
@@ -230,20 +241,30 @@ def invoke(payload: dict, context) -> dict:
         return {"answer": f"[stub mode, no model called] You asked: {prompt}", "sources": []}
 
     session_id = getattr(context, "session_id", None) or "local"
+    history = payload.get("history", [])
+    turn_id = payload.get("turn_id")
+    previous = history[-1]["turn_id"] if history else None
     with _sessions_lock:
         if session_id not in _sessions:
-            _sessions[session_id] = _new_agent()
-        agent, state = _sessions[session_id]
+            _sessions[session_id] = _Session()
+        session = _sessions[session_id]
 
-    with state["lock"]:
+    with session.lock:
+        # A timed-out invocation may have advanced Strands without committing
+        # the turn in DynamoDB. Rebuild only when the two histories diverge.
+        if session.current is None or (turn_id and session.last_turn != previous):
+            session.current = _new_agent(history)
+        agent, state = session.current
         state["turn"] = set()
         try:
             result = agent(_script_reminder(prompt))
         except Exception as exc:  # surface model/permission errors to the caller in this PoC
+            session.current = None
             log.exception("agent failed")
             return {"error": f"{type(exc).__name__}: {exc}"}
-        found = [s for s in state["sources"] if s["label"] in state["turn"]]
-        answer, used = _split_sources(str(result).strip(), state["sources"], found)
+        session.last_turn = turn_id
+        found = [s.copy() for s in state["sources"] if s["label"] in state["turn"]]
+        answer, used = _split_sources(str(result).strip(), found)
     answer = _fix_script(answer)
     return {"answer": answer,
             "sources": [{k: v for k, v in s.items() if k != "label"} for s in used]}

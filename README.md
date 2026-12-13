@@ -81,6 +81,20 @@ cdk deploy RagAppStack-dev         # or just the agent, API and site
 Chats that were open during a deploy keep the old agent for about 15 minutes; sign out and
 in again to get the new one.
 
+### Conversation history
+
+Chat Lambda stores conversations and citations in DynamoDB. On a follow-up it sends
+up to six recent completed question and answer pairs (12,000 characters total).
+After expiry the agent uses these messages to recover context. An active agent
+keeps its own history while the last turn matches. Only results retrieved for
+the current question can appear as its citations.
+
+For offline tests, install `requirements-test.txt` and run
+`python -m unittest discover -s tests -v`. The tests use Strands with simulated
+model and Knowledge Base responses. The simulated browser preview and
+`agent_local.py` bypass Chat Lambda. In contrast, `scripts/frontend_local.py`
+forwards requests to the version currently deployed on shared dev.
+
 ### Sandbox stacks
 
 For resources only you need. Copy `infra/sandboxes/_template.py` to
@@ -101,7 +115,7 @@ shared stacks on `main`.
 | Stack | What it holds |
 |---|---|
 | `RagKbStack-dev` | Documents bucket, S3 Vectors index, Bedrock Knowledge Base (Titan V2 embeddings, hierarchical chunking) |
-| `RagAppStack-dev` | Agent on AgentCore Runtime, Chat Lambda, HTTP API (`POST /api/chat`, throttled), frontend on CloudFront, Cognito |
+| `RagAppStack-dev` | AgentCore Runtime, Chat and Docs Lambdas, DynamoDB chat history, authenticated HTTP API, CloudFront and Cognito |
 | `RagCertStack-dev` | HTTPS certificate for dev.timski.gavro.cc (us-east-1, because CloudFront needs it there) |
 | `Sandbox-<name>` | A teammate's own extra resources (optional) |
 
@@ -110,7 +124,8 @@ shared stacks on `main`.
 | `rag/documents/` | The documents; each starts with a metadata header comment |
 | `rag/agent/` | Strands agent with one tool that searches the Knowledge Base |
 | `rag/chat_lambda/` | Passes chat messages from the API to the agent |
-| `rag/frontend/` | Single-page chat UI |
+| `rag/docs_lambda/` | Validates staff uploads and writes Markdown and citation metadata to S3 |
+| `rag/frontend/` | Chat and staff Markdown upload pages, with shared styles and session helpers |
 | `rag/eval/questions.json` | Test questions with expected documents and answers |
 | `scripts/kb_upload.py` | Uploads the documents with their metadata and syncs the Knowledge Base |
 | `scripts/eval_retrieval.py` | Runs the test questions against the Knowledge Base (and the deployed agent with `--answers`) |
@@ -124,6 +139,34 @@ Docker must be running: the agent image is built for linux/arm64 during deploy.
 python scripts/kb_upload.py           # upload the documents + sync (changes dev for everyone)
 python scripts/eval_retrieval.py      # does each test question find the right document?
 ```
+
+### Staff Markdown uploads
+
+Members of the Cognito `staff` group can select **Upload document** in the chat
+header. Choose one UTF-8 `.md` file up to 1 MiB, including its optional
+[citation header](rag/documents/README.md). Reusing a filename replaces the
+previous staff upload with that name.
+
+The [upload page](rag/frontend/upload.html) sends one authenticated
+`POST /api/docs/uploads` with JSON fields `filename` and `content`. The content
+includes the header. [Docs Lambda](rag/docs_lambda/handler.py) checks staff
+membership, validates the file, extracts the metadata and writes both S3 objects.
+For `rules.md` these are `documents/staff-rules.md` and
+`documents/staff-rules.md.metadata.json`. A successful response returns
+`{"filename":"rules.md"}`. The browser never contacts S3.
+
+**Deploy the upload page and API together.** The previous presigned URL client
+and the new Lambda use different request and response formats. The local frontend
+proxy also uses the deployed API.
+
+**Indexing is manual.** Once uploads finish, sync the `documents` data source
+in Bedrock. Check a known passage and its citation as an ordinary signed-in reader.
+The repository uploader preserves staff files and their metadata during cleanup.
+
+Lambda locks each filename during replacement and backs up the previous pair.
+The two S3 writes are separate. If an upload fails, retry as directed by the
+page. If a lock persists or recovery fails, pause syncing and follow the
+[recovery notes](docs/worklog/2026-12-13-codex-chat-history-and-uploads.md#watch-out).
 
 ### Sign-in (one-time setup, already done)
 

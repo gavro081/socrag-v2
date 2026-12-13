@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Upload document · SocRAG</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f6fe4'/%3E%3Cpath d='M9 11h14M9 16h10M9 21h7' stroke='white' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/shared.css">
+<style>
+  main { width: min(100%, 600px); margin: 0 auto; padding: clamp(28px, 9vh, 90px) 16px; }
+  form { padding: clamp(20px, 5vw, 32px); background: var(--surface); border: 1px solid var(--line);
+         border-radius: var(--radius); box-shadow: var(--shadow); }
+  h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.02em; }
+  p { margin: 0; color: var(--muted); font-size: 14px; }
+  label { display: block; margin: 24px 0 7px; font-weight: 600; font-size: 14px; }
+  input { width: 100%; padding: 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line);
+          border-radius: 10px; font: inherit; font-size: 14px; }
+  input::file-selector-button { background: var(--surface); color: var(--fg); border: 1px solid var(--line);
+          border-radius: 8px; padding: 6px 10px; margin-right: 10px; font: inherit; cursor: pointer; }
+  input::file-selector-button:hover { background: var(--surface-2); }
+  #help { font-size: 13px; margin-top: 8px; }
+  .actions { margin-top: 24px; display: flex; justify-content: flex-end; }
+  button { background: var(--accent); color: var(--accent-fg); font-size: 14px; font-weight: 600;
+           padding: 10px 18px; border: 0; border-radius: 10px; }
+  button:disabled { opacity: .45; cursor: default; }
+  #upload-status:not(:empty) { padding: 10px 12px; margin-top: 16px; border-radius: 8px;
+                               background: var(--surface-2); color: var(--fg); overflow-wrap: anywhere; }
+  #upload-status.error:not(:empty) { color: var(--error-fg); background: var(--error-bg); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h10M5 17h6"/></svg></div>
+    <div>
+      <h1>SocRAG</h1>
+      <p>Answers from FINKI's official documents · pilot</p>
+    </div>
+  </div>
+  <a class="ghost" href="/">← Back to chat</a>
+</header>
+<main>
+  <form id="upload" hidden>
+    <h2>Upload document</h2>
+    <p>Choose a UTF-8 Markdown file up to 1 MiB. Once the Knowledge Base syncs, all signed-in readers can ask about it.</p>
+    <label for="upload-file">Markdown file (.md)</label>
+    <input id="upload-file" type="file" accept=".md" aria-describedby="help" required>
+    <p id="help">Using the same filename replaces an earlier staff upload.</p>
+    <p id="upload-status" role="status"></p>
+    <div class="actions"><button id="submit" type="submit" disabled>Upload document</button></div>
+  </form>
+</main>
+<script src="/session.js"></script>
+<script>
+  const form = document.getElementById("upload");
+  const picker = document.getElementById("upload-file");
+  const submit = document.getElementById("submit");
+  const status = document.getElementById("upload-status");
+
+  function denyAccess() {
+    form.hidden = true;
+    location.replace("/");
+  }
+
+  function checkAccess() {
+    if (!isStaff(store.get("access-token"))) return denyAccess();
+    form.hidden = false;
+  }
+  window.addEventListener("pageshow", checkAccess);
+
+  picker.addEventListener("change", () => {
+    status.textContent = "";
+    submit.disabled = !picker.files.length;
+  });
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const token = store.get("access-token");
+    if (!isStaff(token)) return denyAccess();
+    const file = picker.files[0];
+    if (!file || submit.disabled) return;
+    picker.disabled = submit.disabled = true;
+    status.className = "";
+    try {
+      if (!/\.md$/i.test(file.name)) throw new Error("Choose a Markdown (.md) file.");
+      if (file.size > 1024 * 1024) throw new Error("Choose a Markdown file up to 1 MiB.");
+      let text;
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); }
+      catch { throw new Error("Choose a UTF-8 Markdown file."); }
+      if (!text.trim()) throw new Error("The document body is empty.");
+      status.textContent = "Uploading…";
+      const res = await fetch("/api/docs/uploads", {
+        method: "POST", headers: {authorization: "Bearer " + token, "content-type": "application/json"},
+        body: JSON.stringify({filename: file.name, content: text}),
+      });
+      if (res.status === 401 || res.status === 403) return denyAccess();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.filename !== file.name) {
+        throw new Error(data.error || "Could not confirm upload. Try again before syncing.");
+      }
+      status.textContent = file.name + " uploaded. Awaiting Knowledge Base sync.";
+      picker.value = "";
+    } catch (error) {
+      status.className = "error";
+      status.textContent = error.message;
+    } finally {
+      picker.disabled = false;
+      submit.disabled = !picker.files.length;
+    }
+  });
+</script>
+</body>
+</html>

@@ -32,13 +32,11 @@ NON_FILTERABLE_KEYS = [
 
 
 class RagKbStack(Stack):
-    def __init__(self, scope: Construct, construct_id: str, *, env_name: str, upload_origins: list[str], **kwargs) -> None:
+    def __init__(self, scope: Construct, construct_id: str, *, env_name: str, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
         documents = s3.Bucket(
             self, "Documents",
-            cors=[s3.CorsRule(allowed_origins=upload_origins, allowed_methods=[s3.HttpMethods.PUT],
-                              allowed_headers=["Content-Type", "x-amz-checksum-sha256"])],
             block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
             enforce_ssl=True,
             removal_policy=RemovalPolicy.DESTROY,

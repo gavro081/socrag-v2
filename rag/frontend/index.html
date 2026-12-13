@@ -5,53 +5,51 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SocRAG</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f6fe4'/%3E%3Cpath d='M9 11h14M9 16h10M9 21h7' stroke='white' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/shared.css">
 <style>
-  :root {
-    --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f0f2f5; --fg: #111827; --muted: #6b7280;
-    --line: #e3e6eb; --accent: #2f6fe4; --accent-fg: #ffffff; --mine: #2f6fe4; --mine-fg: #ffffff;
-    --error-bg: #fdecec; --error-fg: #a1231b; --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 4px 16px rgba(16, 24, 40, .06);
-    --radius: 14px;
-    color-scheme: light;
+  @media (max-width: 560px) {
+    header:has(#upload-link:not([hidden])) { gap: 8px; padding-inline: 10px; }
+    #upload-link:not([hidden]) ~ .avatar { display: none; }
+    #upload-link span { display: none; }
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0d1117; --surface: #161b22; --surface-2: #1f2630; --fg: #e6e9ef; --muted: #8b95a5;
-      --line: #2a313c; --accent: #6b9cff; --accent-fg: #0d1117; --mine: #2b4f97; --mine-fg: #eef3ff;
-      --error-bg: #3a1d1d; --error-fg: #f4b4ae; --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25);
-      color-scheme: dark;
-    }
-  }
-  * { box-sizing: border-box; }
-  html, body { height: 100%; }
-  body {
-    margin: 0; background: var(--bg); color: var(--fg);
-    font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    display: flex; flex-direction: column; height: 100dvh;
-  }
-  button { font: inherit; cursor: pointer; }
-  [hidden] { display: none !important; }
 
-  /* Header */
-  header {
-    display: flex; align-items: center; gap: 12px;
-    padding: 12px max(16px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line);
-    background: var(--surface);
+  /* Chat history */
+  .workspace, .thread { display: flex; flex: 1; min-width: 0; min-height: 0; }
+  .thread { flex-direction: column; }
+  #sidebar { width: 270px; background: var(--surface); border-right: 1px solid var(--line);
+             display: flex; flex-direction: column; padding: 16px 12px; }
+  #new-chat { background: var(--accent); color: var(--accent-fg); font-weight: 600; font-size: 14px;
+              border: 0; padding: 10px; border-radius: 10px; }
+  #sidebar h2 { margin: 24px 8px 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  #chats { overflow-y: auto; min-height: 0; }
+  .chat-item { display: flex; align-items: center; border-radius: 9px; margin-bottom: 3px; }
+  .chat-item:hover { background: var(--surface-2); }
+  .chat-item:has([aria-current]) { background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+                                  color: var(--accent); font-weight: 600; }
+  .chat-item button { background: transparent; border: 0; color: inherit; border-radius: 9px; }
+  .open-chat { padding: 11px 10px; flex: 1; text-align: left; font-size: 14px; min-width: 0;
+               overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .chat-item .remove { display: grid; place-items: center; width: 38px; height: 38px; color: var(--muted); }
+  .remove:hover { color: var(--error-fg); background: var(--error-bg); }
+  #history-status, #memory-note { color: var(--muted); font-size: 13px; }
+  #history-status { margin: 6px 8px; }
+  #memory-note { margin-bottom: 8px; }
+  #menu { display: none; }
+  dialog { max-width: min(390px, 90vw); padding: 24px; background: var(--surface); color: var(--fg);
+           border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  dialog::backdrop { background: rgb(0 0 0 / .4); }
+  dialog h2 { margin: 0; font-size: 18px; }
+  dialog p { overflow-wrap: anywhere; }
+  .actions { display: flex; gap: 10px; justify-content: flex-end; }
+  #confirm-delete { background: #b42318; color: white; border-color: transparent; }
+  @media (max-width: 760px) {
+    #menu { display: block; padding: 7px; }
+    #menu svg { display: block; }
+    #sidebar { display: none; }
+    .workspace.history-open #sidebar { display: flex; width: 100%; border: 0; }
+    .workspace.history-open .thread { display: none; }
+    .chat-item .remove { width: 44px; height: 44px; }
   }
-  .brand { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
-  .logo { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); flex: none;
-          display: grid; place-items: center; }
-  .logo svg { width: 18px; height: 18px; }
-  .brand h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
-  .brand p { margin: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap;
-             overflow: hidden; text-overflow: ellipsis; }
-  .user { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--surface-2);
-            display: grid; place-items: center; font-size: 13px; font-weight: 600; flex: none; }
-  .user-email { font-size: 13px; color: var(--muted); max-width: 220px; overflow: hidden;
-                text-overflow: ellipsis; white-space: nowrap; }
-  .ghost { border: 1px solid var(--line); background: transparent; color: var(--fg);
-           border-radius: 8px; padding: 5px 11px; font-size: 13px; }
-  .ghost:hover { background: var(--surface-2); }
 
   /* Conversation */
   main { flex: 1; overflow-y: auto; padding: 24px 16px; }
@@ -123,7 +121,6 @@
   .hint { max-width: 760px; margin: 6px auto 0; font-size: 11.5px; color: var(--muted); text-align: center; }
 
   @media (max-width: 560px) {
-    .brand p, .user-email { display: none; }
     .bubble { max-width: 92%; }
     .suggestions { grid-template-columns: 1fr; }
     .hero { padding-top: 4vh; }
@@ -132,6 +129,9 @@
 </head>
 <body>
 <header>
+  <button id="menu" class="ghost" type="button" aria-label="Chat history" aria-controls="sidebar" aria-expanded="false" hidden>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+  </button>
   <div class="brand">
     <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h10M5 17h6"/></svg></div>
     <div>
@@ -140,18 +140,22 @@
     </div>
   </div>
   <div class="user" id="user" hidden>
+    <a class="ghost" id="upload-link" href="/upload.html" aria-label="Upload document" hidden>Upload<span> document</span></a>
     <span class="user-email" id="email"></span>
     <div class="avatar" id="avatar" aria-hidden="true"></div>
     <button class="ghost" id="signout" type="button">Sign out</button>
   </div>
 </header>
 
+<div class="workspace" id="workspace">
+<aside id="sidebar" aria-label="Chat history" hidden>
+  <button id="new-chat" type="button">＋ New chat</button>
+  <h2>Recent chats</h2>
+  <div id="history-status" role="status"></div>
+  <nav id="chats" aria-label="Recent chats"></nav>
+</aside>
+<div class="thread">
 <main id="main">
-  <section id="staff-uploads" class="column" hidden aria-label="Staff document uploads">
-    <button id="choose-upload" class="ghost" type="button">Upload Markdown</button>
-    <input id="upload-file" type="file" accept=".md" hidden>
-    <span id="upload-status" role="status"></span>
-  </section>
   <div class="column">
     <section class="card" id="gate" hidden>
       <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"><path d="M5 7h14M5 12h10M5 17h6"/></svg></div>
@@ -175,6 +179,7 @@
 </main>
 
 <form id="form" hidden>
+  <p class="hint" id="memory-note" hidden>After a session expires, the assistant can use up to six recent exchanges. Repeat older details if needed.</p>
   <div class="composer">
     <textarea id="input" rows="1" maxlength="1000" placeholder="Ask about exams, grades, enrolment…" aria-label="Your question" required></textarea>
     <button class="send" id="send" type="submit" aria-label="Send">
@@ -183,7 +188,18 @@
   </div>
   <p class="hint">Answers can be wrong. Check the original document before acting on them.</p>
 </form>
+</div>
+</div>
+<dialog id="delete-dialog" aria-labelledby="delete-title">
+  <h2 id="delete-title">Delete chat?</h2>
+  <p id="delete-text"></p>
+  <div class="actions">
+    <button class="ghost" id="cancel-delete" autofocus>Cancel</button>
+    <button class="ghost" id="confirm-delete">Delete</button>
+  </div>
+</dialog>
 
+<script src="/session.js"></script>
 <script>
   // Sign-in: OAuth authorization code flow with PKCE against Cognito, which sends the
   // user straight to Google. Tokens live in sessionStorage (this tab) only.
@@ -196,20 +212,12 @@
     ["Grades", "What grade do I get with 85%?"],
     ["Procedures", "How do I report corruption at the faculty?"],
   ];
-  let config = null, token = null, sessionId = null;
+  let config = null, token = null;
 
-  const store = {
-    get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
-    set(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
-    del(k) { try { sessionStorage.removeItem(k); } catch {} },
-  };
 
   const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   const randomString = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
-  const claims = (jwt) => JSON.parse(decodeURIComponent(escape(
-    atob(jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")))));
-  const valid = (jwt) => { try { return claims(jwt).exp * 1000 > Date.now() + 60000; } catch { return false; } };
 
   async function signIn() {
     const verifier = randomString(), state = randomString();
@@ -225,6 +233,7 @@
   }
 
   function signOut() {
+    token = null;
     store.del("id-token"); store.del("access-token"); store.del("socrag-session");
     const params = new URLSearchParams({ client_id: config.clientId, logout_uri: redirectUri });
     location.assign(`${config.authDomain}/logout?${params}`);
@@ -249,22 +258,30 @@
   }
 
   function showGate(problem) {
-    $("staff-uploads").hidden = true;
+    token = null;
+    $("sidebar").hidden = $("menu").hidden = $("memory-note").hidden = true;
+    $("delete-dialog").close();
+    log.replaceChildren();
+    $("chats").replaceChildren();
+    $("upload-link").hidden = true;
     $("gate").hidden = false; $("empty").hidden = true; form.hidden = true; $("user").hidden = true;
     $("gate-notice").hidden = !problem;
     $("gate-notice").textContent = problem || "";
   }
 
   function showChat() {
-    const groups = claims(token)["cognito:groups"];
-    $("staff-uploads").hidden = !(Array.isArray(groups) && groups.includes("staff"));
+    $("sidebar").hidden = $("menu").hidden = false;
+    $("upload-link").hidden = !isStaff(token);
     $("gate").hidden = true; form.hidden = false; $("user").hidden = false;
     $("empty").hidden = log.children.length > 0;
     let email = "", name = "";
     try { const c = claims(store.get("id-token")); email = c.email || ""; name = c.name || email; } catch {}
     $("email").textContent = email;
     $("avatar").textContent = (name || "?").trim().charAt(0).toUpperCase();
-    input.focus();
+    loadChats();
+    const saved = store.get("socrag-session");
+    if (saved) selectChat({id: saved});
+    else selectChat({});
   }
 
   // Minimal Markdown for answers: paragraphs, bullet/numbered lists and **bold**.
@@ -308,7 +325,6 @@
     bubble.className = "bubble";
     row.appendChild(bubble);
     log.appendChild(row);
-    main.scrollTop = main.scrollHeight;
     return bubble;
   }
 
@@ -327,36 +343,250 @@
     bubble.appendChild(box);
   }
 
-  async function ask(message) {
-    if (!valid(token)) return signIn();
-    addRow("mine").textContent = message;
-    send.disabled = true;
-    const pending = addRow("bot");
-    pending.innerHTML = '<span class="typing" aria-label="Searching the documents"><i></i><i></i><i></i></span>';
+  // Keep requests tied to their original chat, even when another chat is selected.
+  let chats = [], active = null, loadingList = false, listError = "";
+  const historyPath = "/api/conversations";
+
+  async function api(path, options = {}) {
+    if (!valid(token)) {
+      showGate("Your session expired. Sign in to continue.");
+      throw new Error("Sign-in required.");
+    }
+    const response = await fetch(path, {
+      ...options, signal: AbortSignal.timeout(35000),
+      headers: {authorization: "Bearer " + token, ...(options.body && {"content-type": "application/json"})},
+    });
+    if (response.status === 401) {
+      showGate("Your session expired. Sign in to continue.");
+      throw new Error("Sign-in required.");
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || data.error) {
+      const error = new Error(data?.error || "Request failed (HTTP " + response.status + ").");
+      error.status = response.status;
+      error.sessionId = data?.session_id;
+      throw error;
+    }
+    return data;
+  }
+
+  function action(label, onClick, className = "ghost") {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.textContent = label;
+    button.onclick = onClick;
+    return button;
+  }
+
+  function toggleHistory(open) {
+    $("workspace").classList.toggle("history-open", open);
+    $("menu").setAttribute("aria-expanded", String(open));
+  }
+  $("menu").onclick = () => toggleHistory(!$("workspace").classList.contains("history-open"));
+  $("new-chat").onclick = () => selectChat({});
+
+  function renderList() {
+    const status = $("history-status");
+    status.textContent = loadingList ? "Loading chats…" : listError || (chats.length ? "" : "No saved chats yet.");
+    if (listError) status.append(" ", action("Retry", loadChats));
+    $("chats").replaceChildren();
+    for (const chat of chats) {
+      const row = document.createElement("div");
+      row.className = "chat-item";
+      const open = action(chat.title, () => selectChat(chat), "open-chat");
+      open.title = chat.title;
+      if (chat === active) open.setAttribute("aria-current", "page");
+      if (chat.sending) open.prepend("… ");
+      row.append(open);
+      if (chat.id) {
+        const remove = action("", () => confirmDelete(chat), "remove");
+        remove.title = "Delete " + chat.title;
+        remove.setAttribute("aria-label", remove.title);
+        remove.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>';
+        remove.disabled = open.disabled = !!chat.deleting;
+        row.append(remove);
+      }
+      $("chats").append(row);
+      if (chat.deleteError) {
+        const problem = document.createElement("div");
+        problem.className = "notice";
+        problem.append("Deletion interrupted. ", action("Retry", () => confirmDelete(chat)));
+        $("chats").append(problem);
+      }
+    }
+  }
+
+  async function loadChats() {
+    loadingList = true;
+    listError = "";
+    renderList();
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: "Bearer " + token },
-        body: JSON.stringify({ message, session_id: sessionId }),
-      });
-      if (res.status === 401) return signIn();
-      const data = await res.json().catch(() => ({ error: "Unexpected response (HTTP " + res.status + ")." }));
-      if (data.session_id) { sessionId = data.session_id; store.set("socrag-session", sessionId); }
-      pending.parentElement.remove();
-      if (!res.ok || data.error) {
-        addRow("error").textContent = data.error || "Something went wrong (HTTP " + res.status + ").";
-      } else {
-        const bubble = addRow("bot");
-        bubble.appendChild(renderAnswer(data.answer || ""));
-        addSources(bubble, data.sources);
+      const {conversations} = await api(historyPath);
+      for (const item of conversations) {
+        const id = item.conversation_id;
+        if (chats.some(chat => chat.id === id)) continue;
+        const chat = active?.id === id ? active : {id};
+        chat.title = item.title;
+        chats.push(chat);
+      }
+    } catch {
+      listError = "Couldn't load chats.";
+    } finally {
+      loadingList = false;
+      if (token) renderList();
+    }
+  }
+
+  function selectChat(chat) {
+    if (active) active.draft = input.value;
+    active = chat;
+    input.value = chat.draft || "";
+    toggleHistory(false);
+    autosize();
+    if (chat.id) store.set("socrag-session", chat.id);
+    else store.del("socrag-session");
+    renderList();
+    if (chat.id && !chat.messages && !chat.loading) loadMessages(chat);
+    else renderThread(chat);
+    if (!input.disabled && !matchMedia("(max-width: 760px)").matches) input.focus();
+  }
+
+  async function loadMessages(chat) {
+    chat.loading = true;
+    chat.loadError = "";
+    renderThread(chat);
+    try {
+      const messages = [];
+      let cursor;
+      do {
+        // The shared API allows two requests per second.
+        if (cursor) await new Promise(resolve => setTimeout(resolve, 500));
+        if (chat.deleted || !token) return;
+        const query = cursor ? "?" + new URLSearchParams({cursor}) : "";
+        const page = await api(historyPath + "/" + encodeURIComponent(chat.id) + query);
+        if (chat.deleted || !token) return;
+        messages.push(...page.messages);
+        chat.title = page.conversation.title;
+        cursor = page.next_cursor;
+      } while (cursor);
+      chat.messages = messages;
+      const last = messages.at(-1);
+      if (last?.role === "user" && last.status !== "completed") {
+        chat.retry = {message: last.content, turnId: last.turn_id,
+          error: last.status === "failed" ? "No answer was saved." : "This reply may still be pending."};
       }
     } catch (err) {
-      pending.parentElement.remove();
-      addRow("error").textContent = "Couldn't reach the server: " + err.message;
+      if (err.status === 404) return forget(chat);
+      chat.loadError = "Couldn't load this conversation.";
     } finally {
-      send.disabled = false;
-      input.focus();
-      main.scrollTop = main.scrollHeight;
+      chat.loading = false;
+      renderThread(chat);
+    }
+  }
+
+  function forget(chat) {
+    chat.deleted = true;
+    chats = chats.filter(item => item !== chat);
+    if (active === chat) selectChat({});
+    else renderList();
+  }
+
+  function confirmDelete(chat) {
+    const dialog = $("delete-dialog");
+    $("delete-text").textContent = 'Delete “' + chat.title + '” and all its messages? This cannot be undone.';
+    $("cancel-delete").onclick = () => dialog.close();
+    $("confirm-delete").onclick = async () => {
+      dialog.close();
+      chat.deleting = true;
+      chat.deleteError = false;
+      renderList();
+      renderThread(chat);
+      try {
+        await api(historyPath + "/" + encodeURIComponent(chat.id), {method: "DELETE"});
+        forget(chat);
+      } catch (err) {
+        if (err.status === 404) return forget(chat);
+        chat.deleting = false;
+        chat.deleteError = true;
+        renderList();
+        renderThread(chat);
+      }
+    };
+    dialog.showModal();
+  }
+
+  function renderThread(chat) {
+    if (chat !== active || !token) return;
+    log.replaceChildren();
+    $("empty").hidden = !!(chat.id || chat.messages?.length);
+    $("memory-note").hidden = !chat.id || !chat.messages?.length;
+    input.disabled = !!(chat.loading || chat.loadError || chat.deleting || chat.deleteError);
+    send.disabled = input.disabled || !!chat.sending;
+    if (chat.deleteError) addRow("error").append("Deletion interrupted. ", action("Retry", () => confirmDelete(chat)));
+    if (chat.loading) addRow("bot").textContent = "Loading messages…";
+    if (chat.loadError) addRow("error").append(chat.loadError + " ", action("Retry", () => loadMessages(chat)));
+    for (const message of chat.messages || []) {
+      if (message.role === "assistant") {
+        const bubble = addRow("bot");
+        bubble.appendChild(renderAnswer(message.content));
+        addSources(bubble, message.sources);
+      } else {
+        addRow("mine").textContent = message.content;
+        if (message.status === "failed" && message !== chat.messages.at(-1)) {
+          addRow("error").textContent = "No answer was saved.";
+        }
+      }
+    }
+    if (chat.sending) {
+      addRow("bot").innerHTML = '<span class="typing" aria-label="Searching the documents"><i></i><i></i><i></i></span>';
+    }
+    if (chat.retry && !input.disabled) {
+      const {message, turnId, error, fresh} = chat.retry;
+      addRow("error").append(error + " ", action(fresh ? "Start new chat" : "Retry", () => {
+        if (fresh) selectChat({});
+        ask(message, fresh ? null : turnId);
+      }));
+    }
+    main.scrollTop = main.scrollHeight;
+  }
+
+  async function ask(message, turnId = null) {
+    if (send.disabled) return;
+    const chat = active;
+    chat.messages ||= [];
+    if (!turnId) {
+      turnId = crypto.randomUUID();
+      chat.messages.push({role: "user", content: message});
+    }
+    chat.title ||= message.replace(/\s+/g, " ").slice(0, 80);
+    chat.retry = null;
+    chat.sending = true;
+    chats = [chat, ...chats.filter(item => item !== chat)];
+    renderList();
+    renderThread(chat);
+    try {
+      const data = await api("/api/chat", {
+        method: "POST", body: JSON.stringify({message, session_id: chat.id || null, turn_id: turnId}),
+      });
+      if (chat.deleted || !token) return;
+      chat.id = data.session_id;
+      chat.messages.at(-1).status = "completed";
+      chat.messages.push({role: "assistant", content: data.answer, sources: data.sources});
+    } catch (err) {
+      chat.id ||= err.sessionId;
+      chat.messages.at(-1).status = "failed";
+      chat.retry = {message, turnId, error: err.message, fresh: err.status === 404};
+    } finally {
+      chat.sending = false;
+      if (token && !chat.deleted) {
+        renderList();
+        renderThread(chat);
+        if (active === chat) {
+          if (chat.id) store.set("socrag-session", chat.id);
+          input.focus();
+        }
+      }
     }
   }
 
@@ -374,42 +604,6 @@
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
   });
   $("signin").addEventListener("click", () => signIn());
-  $("choose-upload").addEventListener("click", () => $("upload-file").click());
-  $("upload-file").addEventListener("change", async () => {
-    const file = $("upload-file").files[0];
-    if (!file) return;
-    const status = $("upload-status");
-    $("choose-upload").disabled = true;
-    try {
-      if (!/\.md$/i.test(file.name)) throw new Error("Choose a Markdown (.md) file.");
-      status.textContent = "Preparing upload…";
-      let text;
-      try { text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); }
-      catch { throw new Error("Choose a UTF-8 Markdown file."); }
-      const match = /^\s*<!--([\s\S]*?)-->\s*/.exec(text);
-      const body = match ? text.slice(match[0].length) : text;
-      if (!body.trim()) throw new Error("The document body is empty.");
-      const bytes = new TextEncoder().encode(body);
-      const hash = await crypto.subtle.digest("SHA-256", bytes);
-      const checksum = btoa(String.fromCharCode(...new Uint8Array(hash)));
-      const res = await fetch("/api/docs/uploads", {
-        method: "POST", headers: {authorization: "Bearer " + token, "content-type": "application/json"},
-        body: JSON.stringify({filename: file.name, header: match ? match[1] : "", checksum}),
-      });
-      if (res.status === 401) return signIn();
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Couldn't prepare the upload.");
-      status.textContent = "Uploading…";
-      const put = await fetch(data.url, {method: "PUT", headers: data.headers, body: bytes});
-      if (!put.ok) throw new Error("Upload failed. Select the file to retry.");
-      status.textContent = "Uploaded. Awaiting Knowledge Base sync.";
-    } catch (error) {
-      status.textContent = error.message;
-    } finally {
-      $("choose-upload").disabled = false;
-      $("upload-file").value = "";
-    }
-  });
   $("signout").addEventListener("click", () => signOut());
 
   SUGGESTIONS.forEach(([topic, question]) => {
@@ -434,7 +628,6 @@
       }
       if (params.get("code")) await finishSignIn(params.get("code"), params.get("state"));
       token = store.get("access-token");
-      sessionId = store.get("socrag-session");
       if (valid(token)) showChat(); else showGate();
     } catch (err) {
       showGate(err.message);

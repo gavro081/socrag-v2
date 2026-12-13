@@ -40,11 +40,17 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(FRONTEND), **kwargs)
 
     def do_GET(self):
-        if self.path.split("?")[0] == "/config.json":
+        if self.path.split("?")[0] == "/config.json" or self.path.startswith("/api/"):
             return self._forward()
         return super().do_GET()
 
     def do_POST(self):
+        self._forward_api()
+
+    def do_DELETE(self):
+        self._forward_api()
+
+    def _forward_api(self):
         if self.path.startswith("/api/"):
             return self._forward()
         self.send_error(404)

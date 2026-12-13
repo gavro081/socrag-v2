@@ -1,0 +1,3 @@
+-r requirements.txt
+-r rag/agent/requirements.txt
+moto[dynamodb]>=5,<6
