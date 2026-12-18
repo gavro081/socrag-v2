@@ -12,12 +12,15 @@
          border-radius: var(--radius); box-shadow: var(--shadow); }
   h2 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.02em; }
   p { margin: 0; color: var(--muted); font-size: 14px; }
-  label { display: block; margin: 24px 0 7px; font-weight: 600; font-size: 14px; }
-  input { width: 100%; padding: 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line);
-          border-radius: 10px; font: inherit; font-size: 14px; }
+  label { display: block; margin: 18px 0 7px; font-weight: 600; font-size: 14px; }
+  input[type="file"], input[type="text"], input[type="url"], select {
+    width: 100%; padding: 10px; background: var(--bg); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 10px; font: inherit; font-size: 14px; }
   input::file-selector-button { background: var(--surface); color: var(--fg); border: 1px solid var(--line);
           border-radius: 8px; padding: 6px 10px; margin-right: 10px; font: inherit; cursor: pointer; }
   input::file-selector-button:hover { background: var(--surface-2); }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-weight: 400; color: var(--fg); }
+  .check input { width: auto; margin: 0; }
   #help { font-size: 13px; margin-top: 8px; }
   .actions { margin-top: 24px; display: flex; justify-content: flex-end; }
   button { background: var(--accent); color: var(--accent-fg); font-size: 14px; font-weight: 600;
@@ -42,10 +45,28 @@
 <main>
   <form id="upload" hidden>
     <h2>Upload document</h2>
-    <p>Choose a UTF-8 Markdown file up to 1 MiB. Once the Knowledge Base syncs, all signed-in readers can ask about it.</p>
-    <label for="upload-file">Markdown file (.md)</label>
-    <input id="upload-file" type="file" accept=".md" aria-describedby="help" required>
-    <p id="help">Using the same filename replaces an earlier staff upload.</p>
+    <p>Upload a Markdown (.md, up to 1 MiB) or text/PDF/PPTX file (up to 5 MiB, text only). The Knowledge Base sync starts automatically.</p>
+    <label for="upload-file">Document file (.md, .txt, .pdf, .pptx)</label>
+    <input id="upload-file" type="file" accept=".md,.txt,.pdf,.pptx" aria-describedby="help" required>
+    <p id="help">Using the same filename replaces an earlier staff upload. Images/diagrams in slides are skipped.</p>
+
+    <label for="doc-type">Document mode</label>
+    <select id="doc-type">
+      <option value="administrative">Administrative (rules, fees, procedures)</option>
+      <option value="educational">Educational (lecture slides, labs, course notes)</option>
+    </select>
+
+    <label for="doc-title">Title (optional)</label>
+    <input id="doc-title" type="text" maxlength="200" placeholder="Leave blank to use file header or auto-draft">
+
+    <label for="doc-url">Official source URL (optional)</label>
+    <input id="doc-url" type="url" maxlength="500" placeholder="https://finki.ukim.mk/...">
+
+    <label class="check">
+      <input id="auto-meta" type="checkbox">
+      Auto-draft metadata from first 3 pages/slides (when no Markdown header)
+    </label>
+
     <p id="upload-status" role="status"></p>
     <div class="actions"><button id="submit" type="submit" disabled>Upload document</button></div>
   </form>
@@ -54,6 +75,10 @@
 <script>
   const form = document.getElementById("upload");
   const picker = document.getElementById("upload-file");
+  const typeSelect = document.getElementById("doc-type");
+  const titleInput = document.getElementById("doc-title");
+  const urlInput = document.getElementById("doc-url");
+  const autoMeta = document.getElementById("auto-meta");
   const submit = document.getElementById("submit");
   const status = document.getElementById("upload-status");
 
@@ -70,8 +95,22 @@
 
   picker.addEventListener("change", () => {
     status.textContent = "";
-    submit.disabled = !picker.files.length;
+    const file = picker.files[0];
+    submit.disabled = !file;
+    if (file) {
+      autoMeta.checked = /\.(pdf|pptx|txt)$/i.test(file.name);
+      typeSelect.value = /\.pptx$/i.test(file.name) ? "educational" : "administrative";
+    }
   });
+
+  function bytesToBase64(bytes) {
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
 
   form.addEventListener("submit", async event => {
     event.preventDefault();
@@ -79,32 +118,63 @@
     if (!isStaff(token)) return denyAccess();
     const file = picker.files[0];
     if (!file || submit.disabled) return;
-    picker.disabled = submit.disabled = true;
+    picker.disabled = submit.disabled = typeSelect.disabled = titleInput.disabled = urlInput.disabled = autoMeta.disabled = true;
     status.className = "";
     try {
-      if (!/\.md$/i.test(file.name)) throw new Error("Choose a Markdown (.md) file.");
-      if (file.size > 1024 * 1024) throw new Error("Choose a Markdown file up to 1 MiB.");
-      let text;
-      try { text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); }
-      catch { throw new Error("Choose a UTF-8 Markdown file."); }
-      if (!text.trim()) throw new Error("The document body is empty.");
-      status.textContent = "Uploading…";
+      const extMatch = file.name.match(/\.(md|txt|pdf|pptx)$/i);
+      if (!extMatch) throw new Error("Choose a .md, .txt, .pdf or .pptx file.");
+      const ext = extMatch[1].toLowerCase();
+      const maxBytes = ext === "md" ? 1024 * 1024 : 5 * 1024 * 1024;
+      if (file.size > maxBytes) {
+        throw new Error(ext === "md" ? "Choose a Markdown file up to 1 MiB." : "Choose a file up to 5 MiB.");
+      }
+      const docUrl = urlInput.value.trim();
+      if (docUrl && !/^https:\/\/\S+$/.test(docUrl)) {
+        throw new Error("Source URL must start with https://.");
+      }
+
+      const payload = {filename: file.name};
+      if (ext === "md" || ext === "txt") {
+        let text;
+        try { text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); }
+        catch { throw new Error("Choose a UTF-8 text or Markdown file."); }
+        if (!text.trim()) throw new Error("The document body is empty.");
+        payload.content = text;
+      } else {
+        payload.content_base64 = bytesToBase64(new Uint8Array(await file.arrayBuffer()));
+      }
+      if (typeSelect.value !== "administrative") payload.doc_type = typeSelect.value;
+      if (titleInput.value.trim()) payload.title = titleInput.value.trim();
+      if (docUrl) payload.authority_url = docUrl;
+      if (autoMeta.checked) payload.auto_metadata = true;
+
+      status.textContent = ext === "pdf" || ext === "pptx" ? "Extracting text and uploading…" : "Uploading…";
       const res = await fetch("/api/docs/uploads", {
         method: "POST", headers: {authorization: "Bearer " + token, "content-type": "application/json"},
-        body: JSON.stringify({filename: file.name, content: text}),
+        body: JSON.stringify(payload),
       });
       if (res.status === 401 || res.status === 403) return denyAccess();
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || data.filename !== file.name) {
+      const expectedName = ext === "md" ? file.name : file.name.replace(/\.[^.]+$/, ".md");
+      if (!res.ok || data.filename !== expectedName) {
         throw new Error(data.error || "Could not confirm upload. Try again before syncing.");
       }
-      status.textContent = file.name + " uploaded. Awaiting Knowledge Base sync.";
+      if (data.sync === "started") {
+        status.textContent = expectedName + " uploaded. Knowledge Base sync started.";
+      } else if (data.sync === "already_running") {
+        status.textContent = expectedName + " uploaded. A Knowledge Base sync is already running.";
+      } else {
+        status.textContent = expectedName + " uploaded. Awaiting Knowledge Base sync.";
+      }
       picker.value = "";
+      titleInput.value = "";
+      urlInput.value = "";
+      autoMeta.checked = false;
     } catch (error) {
       status.className = "error";
       status.textContent = error.message;
     } finally {
-      picker.disabled = false;
+      picker.disabled = typeSelect.disabled = titleInput.disabled = urlInput.disabled = autoMeta.disabled = false;
       submit.disabled = !picker.files.length;
     }
   });

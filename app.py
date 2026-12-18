@@ -57,6 +57,7 @@ RagAppStack(
     f"RagAppStack-{ENV_NAME}",
     env_name=ENV_NAME,
     knowledge_base_id=kb.knowledge_base_id,
+    data_source_id=kb.data_source_id,
     documents_bucket=kb.documents_bucket,
     knowledge_base_arn=kb.knowledge_base_arn,
     model_id=app.node.try_get_context("model") or "eu.anthropic.claude-haiku-4-5-20251001-v1:0",

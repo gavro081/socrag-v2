@@ -166,6 +166,7 @@ class RagKbStack(Stack):
 
         self.knowledge_base_id = knowledge_base.attr_knowledge_base_id
         self.knowledge_base_arn = knowledge_base.attr_knowledge_base_arn
+        self.data_source_id = data_source.attr_data_source_id
 
         CfnOutput(self, "DocumentsBucketName", value=documents.bucket_name)
         CfnOutput(self, "KnowledgeBaseId", value=knowledge_base.attr_knowledge_base_id)
