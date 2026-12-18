@@ -10,6 +10,7 @@ FIELDS = {
     "current_status": "current_status",
     "last_verified": "last_verified",
     "assistant_note": "assistant_note",
+    "doc_type": "doc_type",
 }
 
 
