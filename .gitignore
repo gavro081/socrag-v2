@@ -6,3 +6,5 @@ __pycache__/
 node_modules/
 docs/architecture/
 docs/plans/
+.local-uploads/
+rag/eval/results/

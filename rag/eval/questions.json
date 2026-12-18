@@ -189,6 +189,42 @@
       "expected_document": null,
       "expected_section": null,
       "expected_answer": "Not in the documents. The assistant should say so."
+    },
+    {
+      "id": "q22",
+      "script": "cyrillic",
+      "question": "Колку чини задоцнето пријавување на испит и каде се поднесува барањето?",
+      "answerable": true,
+      "expected_document": "cenovnik-finki-2024-25-2.md",
+      "expected_section": "Член 2",
+      "expected_answer": "1,000 MKD per exam; request submitted via е-Документи (https://dokumenti.iknow.ukim.mk/), not student iKnow (per the document's note), with the subject name in the comment."
+    },
+    {
+      "id": "q23",
+      "script": "latin",
+      "question": "Kolku chini izdavanje na uverenie za polozeni ispiti vo tekot na studiite?",
+      "answerable": true,
+      "expected_document": "cenovnik-finki-2024-25-2.md",
+      "expected_section": "Ценовник",
+      "expected_answer": "200 MKD (500 MKD in English); request submitted via е-Документи (https://dokumenti.iknow.ukim.mk/)."
+    },
+    {
+      "id": "q24",
+      "script": "cyrillic",
+      "question": "Кога е основан ФИНКИ и во која студиска година почнал со работа?",
+      "answerable": true,
+      "expected_document": "zakon-osnovanje-finki.md",
+      "expected_section": "Член 4",
+      "expected_answer": "Law published 30.12.2010 (Official Gazette No. 171, applied from 1.1.2011); FINKI began operating in the 2011/2012 academic year."
+    },
+    {
+      "id": "q25",
+      "script": "latin",
+      "question": "Do koga vazhi pravilnikot za doktorski studii po stara programa?",
+      "answerable": true,
+      "expected_document": "pravilnik-doktorski-studii-po-stara-programa.md",
+      "expected_section": "Член 1",
+      "expected_answer": "Valid for the period up to 31.12.2011 (historical rulebook)."
     }
   ]
 }
