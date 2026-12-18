@@ -15,10 +15,10 @@ production. Keep the setup simple and don't add production concerns (prod stages
 - `infra/sandbox_stack.py` + `infra/sandboxes/<name>.py`: personal sandbox stacks (start from `_template.py`).
 - `rag/agent/`: Strands agent (container, linux/arm64) with one tool that searches the Knowledge Base.
 - `rag/chat_lambda/`, `rag/auth/allowlist.py` (Cognito pre sign-up trigger), `rag/frontend/` (chat and upload pages, shared CSS and session helpers, no build).
-- `rag/docs_lambda/`: staff-only `POST /api/docs/uploads` accepts a filename and full UTF-8 Markdown content up to 1 MiB. Lambda writes both S3 objects. Deploy the page and API together. See [staff uploads](README.md#staff-markdown-uploads) before syncing or recovering a failed upload.
-- `rag/documents/`: source documents; each starts with a `<!-- title: ... | authority_url: ... -->` header that `scripts/kb_upload.py` turns into metadata.
-- `rag/eval/questions.json` + `scripts/eval_retrieval.py`: test questions and evaluation.
-- `scripts/agent_local.py`, `scripts/frontend_local.py`: run the agent / the frontend locally against `dev`.
+- `rag/docs_lambda/`: staff-only `POST /api/docs/uploads` accepts `.md` (up to 1 MiB) or `.txt`/`.pdf`/`.pptx` (up to 5 MiB, text-only), optionally auto-drafts metadata from the first 3 pages/slides, triggers Bedrock KB sync, and stores `.pdf`/`.pptx` originals under `originals/staff-*`. Signed-in users fetch 5-minute presigned links via `GET /api/docs/download`. Deploy the page and API together. See [staff uploads](README.md#staff-markdown-uploads) before syncing or recovering a failed upload.
+- `rag/documents/`: source documents; each starts with a `<!-- title: ... | authority_url: ... | doc_type: administrative|educational -->` header that `scripts/kb_upload.py` turns into metadata. Use `scripts/prepare_docs.py` to convert local `.pdf`/`.pptx`/`.txt`/`.md` files with drafted metadata.
+- `rag/eval/questions.json` + `scripts/eval_retrieval.py`: 25 test questions and retrieval/answer evaluation (`--answers`, `--local-answers`, `--save`).
+- `scripts/agent_local.py`, `scripts/frontend_local.py`, `scripts/dev_server.py`: run the agent, frontend against `dev`, or full local browser preview (`http://127.0.0.1:8787`, no live S3/DynamoDB writes).
 - `docs/worklog/`: session reports and handoffs; `docs/artifacts/`: sources of published claude.ai pages.
 - `docs/decisions.md`: open questions for the team to decide, and what was decided. Add to it when a choice comes up that the team should make together.
 
