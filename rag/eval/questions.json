@@ -225,6 +225,71 @@
       "expected_document": "pravilnik-doktorski-studii-po-stara-programa.md",
       "expected_section": "Член 1",
       "expected_answer": "Valid for the period up to 31.12.2011 (historical rulebook)."
+    },
+    {
+      "id": "q26",
+      "mode": "helper",
+      "script": "english",
+      "question": "Why do battery-operated IoT devices need offloading?",
+      "answerable": true,
+      "expected_document": "staff-02 - Post-cloud architectures new.md",
+      "expected_title_contains": "Post-cloud",
+      "expected_section": "Page 10-14",
+      "expected_answer": "Battery-operated IoT devices have limited battery life and small processing capabilities (lack of computing resources), so they offload storage and processing to external servers to conserve energy and handle complex workloads."
+    },
+    {
+      "id": "q27",
+      "mode": "helper",
+      "script": "english",
+      "question": "What is a cloudlet in post-cloud architectures?",
+      "answerable": true,
+      "expected_document": "staff-02 - Post-cloud architectures new.md",
+      "expected_title_contains": "Post-cloud",
+      "expected_section": "Page 38-39, 52",
+      "expected_answer": "A cloudlet is a smaller server (small-scale cloud data center) hosted in the LAN closer to users to avoid communication bottlenecks, providing cloud functions for a limited number of IoT devices."
+    },
+    {
+      "id": "q28",
+      "mode": "helper",
+      "script": "english",
+      "question": "How does Mobile Edge Computing (MEC) differ from a cloudlet?",
+      "answerable": true,
+      "expected_document": "staff-02 - Post-cloud architectures new.md",
+      "expected_title_contains": "Post-cloud",
+      "expected_section": "Page 38-44",
+      "expected_answer": "A cloudlet is a smaller server hosted in a local area network (LAN), whereas Mobile Edge Computing (MEC) is a mobile operators' concept that hosts smaller servers inside the mobile operator's network to handle high throughput demands."
+    },
+    {
+      "id": "q29",
+      "mode": "helper",
+      "script": "english",
+      "question": "What is Fog computing and what are its main characteristics?",
+      "answerable": true,
+      "expected_document": "staff-02 - Post-cloud architectures new.md",
+      "expected_title_contains": "Post-cloud",
+      "expected_section": "Page 53-55",
+      "expected_answer": "Fog computing is a model where a large number of heterogeneous devices communicate and cooperate with the network to perform storage and processing. Key characteristics include mobility and wireless access, contextual location awareness, and low latency."
+    },
+    {
+      "id": "q30",
+      "mode": "helper",
+      "script": "english",
+      "question": "What is the key difference between Edge computing and Dew computing, and give an example of Dew computing?",
+      "answerable": true,
+      "expected_document": "staff-02 - Post-cloud architectures new.md",
+      "expected_title_contains": "Post-cloud",
+      "expected_section": "Page 51, 58-59",
+      "expected_answer": "Edge computing assumes devices are always connected to the Internet, whereas Dew computing allows on-premises computers/devices to function independently and autonomously without constant Internet while still collaborating with cloud services. Examples: plane entertainment system without Internet, smart cars, or e-health wearable sensors."
+    },
+    {
+      "id": "q31",
+      "mode": "helper",
+      "script": "english",
+      "question": "How many times can I retake an exam at FINKI?",
+      "answerable": false,
+      "expected_document": null,
+      "expected_section": null,
+      "expected_answer": "Unanswerable in Study helper mode (mode isolation test): administrative exam rules must not be retrieved or cited from educational lecture slides."
     }
   ]
 }

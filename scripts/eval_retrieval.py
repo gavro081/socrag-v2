@@ -77,6 +77,7 @@ def document_name(result: dict) -> str:
 
 def summarize_retrieval(rows: list[dict], top_k: int = TOP_K) -> dict:
     by_script: dict[str, dict] = defaultdict(lambda: {"n": 0, "hit1": 0, "hitk": 0, "rr_sum": 0.0})
+    by_mode: dict[str, dict] = defaultdict(lambda: {"n": 0, "hit1": 0, "hitk": 0, "rr_sum": 0.0})
     ans_scores: list[float] = []
     unans_scores: list[float] = []
     empty = 0
@@ -89,11 +90,11 @@ def summarize_retrieval(rows: list[dict], top_k: int = TOP_K) -> dict:
             continue
         ans_scores.append(row["top_score"])
         rank = row["rank"]
-        stats = by_script[row["script"]]
-        stats["n"] += 1
-        stats["hit1"] += int(rank == 1)
-        stats["hitk"] += int(rank is not None and rank <= top_k)
-        stats["rr_sum"] += (1.0 / rank) if rank else 0.0
+        for bucket in (by_script[row["script"]], by_mode[row.get("mode", "administrative")]):
+            bucket["n"] += 1
+            bucket["hit1"] += int(rank == 1)
+            bucket["hitk"] += int(rank is not None and rank <= top_k)
+            bucket["rr_sum"] += (1.0 / rank) if rank else 0.0
 
     def _pack(d: dict) -> dict:
         n = d["n"]
@@ -115,6 +116,7 @@ def summarize_retrieval(rows: list[dict], top_k: int = TOP_K) -> dict:
     return {
         "overall": _pack(overall),
         "by_script": {script: _pack(s) for script, s in sorted(by_script.items())},
+        "by_mode": {mode: _pack(s) for mode, s in sorted(by_mode.items())},
         "empty_retrieval": empty,
         "avg_top_score_answerable": round(statistics.mean(ans_scores), 3) if ans_scores else 0.0,
         "avg_top_score_unanswerable": round(statistics.mean(unans_scores), 3) if unans_scores else 0.0,
@@ -149,22 +151,36 @@ def eval_retrieval(kb_id: str, questions: list[dict], top_k: int = TOP_K) -> lis
     client = boto3.client("bedrock-agent-runtime", region_name=REGION)
     rows: list[dict] = []
 
-    print(f"{'id':4} {'script':8} {'rank':>4} {'top':>6}  question")
+    print(f"{'id':4} {'mode':6} {'script':8} {'rank':>4} {'top':>6}  question")
     for q in questions:
+        q_mode = q.get("mode", "administrative")
+        doc_type = "educational" if q_mode == "helper" else "administrative"
+        vec_cfg: dict = {
+            "numberOfResults": top_k,
+            "filter": {"equals": {"key": "doc_type", "value": doc_type}},
+        }
         results = client.retrieve(
             knowledgeBaseId=kb_id,
             retrievalQuery={"text": q["question"]},
-            retrievalConfiguration={"vectorSearchConfiguration": {"numberOfResults": top_k}},
+            retrievalConfiguration={"vectorSearchConfiguration": vec_cfg},
         )["retrievalResults"]
+        if not results and q_mode == "administrative":
+            results = client.retrieve(
+                knowledgeBaseId=kb_id,
+                retrievalQuery={"text": q["question"]},
+                retrievalConfiguration={"vectorSearchConfiguration": {"numberOfResults": top_k}},
+            )["retrievalResults"]
         names = [document_name(r) for r in results]
         top = round(results[0]["score"], 3) if results else 0.0
         rank = (names.index(q["expected_document"]) + 1) if (q["answerable"] and q["expected_document"] in names) else None
         rows.append({
             "id": q["id"],
+            "mode": q_mode,
             "script": q["script"],
             "question": q["question"],
             "answerable": q["answerable"],
             "expected_document": q["expected_document"],
+            "expected_title_contains": q.get("expected_title_contains"),
             "expected_section": q.get("expected_section"),
             "expected_answer": q["expected_answer"],
             "rank": rank,
@@ -172,15 +188,19 @@ def eval_retrieval(kb_id: str, questions: list[dict], top_k: int = TOP_K) -> lis
             "retrieved_count": len(results),
             "retrieved_documents": names,
         })
+        mode_tag = "helper" if q_mode == "helper" else "admin"
         if not q["answerable"]:
-            print(f"{q['id']:4} {q['script']:8} {'n/a':>4} {top:6.3f}  {q['question']}  [unanswerable, top doc: {names[0] if names else '-'}]")
+            print(f"{q['id']:4} {mode_tag:6} {q['script']:8} {'n/a':>4} {top:6.3f}  {q['question']}  [unanswerable, top doc: {names[0] if names else '-'}]")
         else:
-            print(f"{q['id']:4} {q['script']:8} {rank or '-':>4} {top:6.3f}  {q['question']}")
+            print(f"{q['id']:4} {mode_tag:6} {q['script']:8} {rank or '-':>4} {top:6.3f}  {q['question']}")
 
     summary = summarize_retrieval(rows, top_k=top_k)
     print()
     for script, s in summary["by_script"].items():
         print(f"{script:8}  hit@1 {s['hit1']}/{s['n']}   hit@{top_k} {s[f'hit{top_k}']}/{s['n']}   MRR {s['mrr']:.3f}")
+    if len(summary["by_mode"]) > 1:
+        for mode_name, s in summary["by_mode"].items():
+            print(f"mode:{mode_name:14}  hit@1 {s['hit1']}/{s['n']}   hit@{top_k} {s[f'hit{top_k}']}/{s['n']}   MRR {s['mrr']:.3f}")
     o = summary["overall"]
     print(f"{'overall':8}  hit@1 {o['hit1']}/{o['n']}   hit@{top_k} {o[f'hit{top_k}']}/{o['n']}   MRR {o['mrr']:.3f}")
     print(f"avg top score: answerable {summary['avg_top_score_answerable']:.3f} vs unanswerable {summary['avg_top_score_unanswerable']:.3f}")
@@ -210,28 +230,31 @@ def eval_answers(
     titles = document_titles()
     if mode == "local":
         local_agent = _load_local_agent(kb_id, model_id)
-        ask = lambda question: local_agent.invoke({"prompt": question}, types.SimpleNamespace(session_id=str(uuid.uuid4())))
+        ask = lambda question, q_mode: local_agent.invoke(
+            {"prompt": question, "mode": q_mode}, types.SimpleNamespace(session_id=str(uuid.uuid4()))
+        )
     else:
         runtime_arn = stack_outputs("RagAppStack-dev")["AgentRuntimeArn"]
         client = boto3.client("bedrock-agentcore", region_name=REGION)
 
-        def ask(question: str) -> dict:
+        def ask(question: str, q_mode: str) -> dict:
             res = client.invoke_agent_runtime(
                 agentRuntimeArn=runtime_arn,
                 qualifier="DEFAULT",
                 runtimeSessionId=str(uuid.uuid4()),
                 contentType="application/json",
                 accept="application/json",
-                payload=json.dumps({"prompt": question}).encode("utf-8"),
+                payload=json.dumps({"prompt": question, "mode": q_mode}).encode("utf-8"),
             )
             return json.loads(res["response"].read())
 
     for i, row in enumerate(rows):
         if i and pause > 0:
             time.sleep(pause)
+        q_mode = row.get("mode", "administrative")
         start = time.time()
         try:
-            reply = ask(row["question"])
+            reply = ask(row["question"], q_mode)
             latency = round(time.time() - start, 2)
             error = reply.get("error")
             answer = reply.get("answer")
@@ -243,7 +266,16 @@ def eval_answers(
             sources = []
 
         expected_title = titles.get(row["expected_document"] or "")
-        citation_hit = bool(expected_title and expected_title in sources) if row["answerable"] else None
+        expected_substr = row.get("expected_title_contains")
+        if row["answerable"]:
+            if expected_title:
+                citation_hit = expected_title in sources
+            elif expected_substr:
+                citation_hit = any(expected_substr.lower() in s.lower() for s in sources)
+            else:
+                citation_hit = False
+        else:
+            citation_hit = None
         row.update(
             answer=answer,
             sources=sources,
@@ -252,7 +284,7 @@ def eval_answers(
             citation_hit=citation_hit,
             manual_score=None,  # fill in by hand: 2=correct, 1=partial, 0=wrong (or pass/fail abstention)
         )
-        print(f"=== {row['id']} ({row['script']}) [{latency:.1f} s] {row['question']}")
+        print(f"=== {row['id']} ({q_mode}/{row['script']}) [{latency:.1f} s] {row['question']}")
         print(f"expected: {row['expected_answer']}")
         print(f"answer:   {answer or f'ERROR: {error}'}")
         cite_tag = "" if citation_hit is None else (" [cite OK]" if citation_hit else " [cite MISS]")
@@ -293,6 +325,8 @@ def main() -> int:
     mode_group.add_argument("--answers", action="store_true", help="also ask the deployed dev agent each question")
     mode_group.add_argument("--local-answers", action="store_true", help="also ask local rag/agent/agent.py each question")
     parser.add_argument("--model", default=DEFAULT_MODEL, help=f"model id for --local-answers (default: {DEFAULT_MODEL})")
+    parser.add_argument("--mode", choices=["all", "administrative", "helper"], default="all",
+                        help="filter questions by assistant mode (default: all)")
     parser.add_argument("--limit", type=int, help="run only the first N questions (smoke test)")
     parser.add_argument("--pause", type=float, default=ANSWER_PAUSE, help=f"seconds between agent calls (default: {ANSWER_PAUSE})")
     parser.add_argument("--top-k", type=int, default=TOP_K, help=f"retrieval top-k (default: {TOP_K})")
@@ -300,6 +334,8 @@ def main() -> int:
     args = parser.parse_args()
 
     questions = json.loads(QUESTIONS.read_text(encoding="utf-8"))["questions"]
+    if args.mode != "all":
+        questions = [q for q in questions if q.get("mode", "administrative") == args.mode]
     if args.limit:
         questions = questions[:args.limit]
 
