@@ -234,3 +234,37 @@ class StaffUploads(unittest.TestCase):
             "requestContext": {"authorizer": {"jwt": {"claims": {"sub": "student-1"}}}},
         }, None)
         self.assertEqual(missing["statusCode"], 404)
+
+    def test_sync_status_polling(self):
+        # Non-staff cannot poll sync status.
+        forbid = handler.handler({
+            "routeKey": "GET /api/docs/sync-status",
+            "queryStringParameters": {"job_id": "job-1"},
+            "requestContext": {"authorizer": {"jwt": {"claims": {"sub": "student-1"}}}},
+        }, None)
+        self.assertEqual(forbid["statusCode"], 403)
+
+        # Invalid job_id rejected.
+        bad = handler.handler({
+            "routeKey": "GET /api/docs/sync-status",
+            "queryStringParameters": {"job_id": "../bad"},
+            "requestContext": {"authorizer": {"jwt": {"claims": {"sub": "staff-1", "cognito:groups": ["staff"]}}}},
+        }, None)
+        self.assertEqual(bad["statusCode"], 400)
+
+        # Valid staff request returns Bedrock job status.
+        fake_client = Mock()
+        fake_client.get_ingestion_job.return_value = {
+            "ingestionJob": {"status": "COMPLETE", "statistics": {"numberOfNewDocumentsIndexed": 1}}
+        }
+        with patch.dict(os.environ, {"KNOWLEDGE_BASE_ID": "KB1", "DATA_SOURCE_ID": "DS1"}), \
+             patch.object(handler.boto3, "client", return_value=fake_client):
+            ok = handler.handler({
+                "routeKey": "GET /api/docs/sync-status",
+                "queryStringParameters": {"job_id": "job-1"},
+                "requestContext": {"authorizer": {"jwt": {"claims": {"sub": "staff-1", "cognito:groups": ["staff"]}}}},
+            }, None)
+        self.assertEqual(ok["statusCode"], 200)
+        body = json.loads(ok["body"])
+        self.assertEqual(body["status"], "COMPLETE")
+        self.assertEqual(body["statistics"]["numberOfNewDocumentsIndexed"], 1)

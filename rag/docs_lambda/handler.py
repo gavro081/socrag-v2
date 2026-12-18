@@ -261,6 +261,39 @@ def _handle_download(event):
         return response(503, {"error": "Could not prepare download link."})
 
 
+def _handle_sync_status(event):
+    params = event.get("queryStringParameters") or {}
+    job_id = params.get("job_id") or ""
+    if not isinstance(job_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", job_id):
+        return response(400, {"error": "Invalid job_id."})
+    kb_id = os.environ.get("KNOWLEDGE_BASE_ID")
+    ds_id = os.environ.get("DATA_SOURCE_ID")
+    if not kb_id or not ds_id:
+        return response(503, {"error": "Knowledge Base sync status is not configured."})
+    region = os.environ.get("REGION") or os.environ.get("AWS_REGION") or "eu-north-1"
+    try:
+        client = boto3.client(
+            "bedrock-agent", region_name=region,
+            config=Config(connect_timeout=2, read_timeout=4, retries={"total_max_attempts": 1}),
+        )
+        job = client.get_ingestion_job(
+            knowledgeBaseId=kb_id, dataSourceId=ds_id, ingestionJobId=job_id
+        )["ingestionJob"]
+        return response(200, {
+            "job_id": job_id,
+            "status": job.get("status", "UNKNOWN"),
+            "statistics": job.get("statistics") or {},
+        })
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") == "ResourceNotFoundException":
+            return response(404, {"error": "Sync job not found."})
+        log.warning("Could not read sync job %s: %s", job_id, exc)
+        return response(503, {"error": "Could not check Knowledge Base sync status."})
+    except STORAGE_ERRORS:
+        log.warning("Could not read sync job %s", job_id, exc_info=True)
+        return response(503, {"error": "Could not check Knowledge Base sync status."})
+
+
 def handler(event, context):
     claims = event.get("requestContext", {}).get("authorizer", {}).get("jwt", {}).get("claims", {})
     if not claims.get("sub"):
@@ -278,6 +311,11 @@ def handler(event, context):
         groups = re.split(r'[\s,"]+', groups.strip("[]"))
     if not isinstance(groups, list) or "staff" not in groups:
         return response(403, {"error": "Staff membership is required."})
+
+    if route_key == "GET /api/docs/sync-status" or (
+        not route_key and (event.get("rawPath") == "/api/docs/sync-status")
+    ):
+        return _handle_sync_status(event)
 
     try:
         raw_body = event.get("body") or "{}"

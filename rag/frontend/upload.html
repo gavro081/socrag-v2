@@ -112,12 +112,45 @@
     return btoa(bin);
   }
 
+  let pollToken = 0;
+
+  async function pollSync(jobId, expectedName, token) {
+    const myPoll = ++pollToken;
+    const deadline = Date.now() + 180000;
+    while (myPoll === pollToken && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 4000));
+      if (myPoll !== pollToken) return;
+      try {
+        const res = await fetch("/api/docs/sync-status?job_id=" + encodeURIComponent(jobId), {
+          headers: {authorization: "Bearer " + token},
+        });
+        if (!res.ok) continue;
+        const data = await res.json().catch(() => ({}));
+        if (myPoll !== pollToken) return;
+        if (data.status === "COMPLETE") {
+          status.className = "";
+          status.textContent = expectedName + " uploaded and synced — ready to search!";
+          return;
+        }
+        if (data.status === "FAILED" || data.status === "STOPPED") {
+          status.className = "error";
+          status.textContent = expectedName + " uploaded, but Knowledge Base sync " + data.status.toLowerCase() + ".";
+          return;
+        }
+      } catch {}
+    }
+    if (myPoll === pollToken) {
+      status.textContent = expectedName + " uploaded. Sync is still running in the background — check chat in a moment.";
+    }
+  }
+
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const token = store.get("access-token");
     if (!isStaff(token)) return denyAccess();
     const file = picker.files[0];
     if (!file || submit.disabled) return;
+    pollToken++;
     picker.disabled = submit.disabled = typeSelect.disabled = titleInput.disabled = urlInput.disabled = autoMeta.disabled = true;
     status.className = "";
     try {
@@ -159,7 +192,10 @@
       if (!res.ok || data.filename !== expectedName) {
         throw new Error(data.error || "Could not confirm upload. Try again before syncing.");
       }
-      if (data.sync === "started") {
+      if (data.sync === "started" && data.ingestion_job_id) {
+        status.textContent = expectedName + " uploaded. Syncing Knowledge Base…";
+        pollSync(data.ingestion_job_id, expectedName, token);
+      } else if (data.sync === "started") {
         status.textContent = expectedName + " uploaded. Knowledge Base sync started.";
       } else if (data.sync === "already_running") {
         status.textContent = expectedName + " uploaded. A Knowledge Base sync is already running.";

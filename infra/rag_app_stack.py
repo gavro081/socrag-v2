@@ -370,7 +370,7 @@ class RagAppStack(Stack):
             conditions={"StringLike": {"s3:prefix": "documents/staff-*"}},
         ))
         docs.add_to_role_policy(iam.PolicyStatement(
-            actions=["bedrock:StartIngestionJob"],
+            actions=["bedrock:StartIngestionJob", "bedrock:GetIngestionJob"],
             resources=[knowledge_base_arn],
         ))
         docs.add_to_role_policy(iam.PolicyStatement(
@@ -387,6 +387,10 @@ class RagAppStack(Stack):
         api.add_routes(
             path="/api/docs/download", methods=[apigw.HttpMethod.GET],
             integration=integrations.HttpLambdaIntegration("DocsDownload", docs), authorizer=authorizer,
+        )
+        api.add_routes(
+            path="/api/docs/sync-status", methods=[apigw.HttpMethod.GET],
+            integration=integrations.HttpLambdaIntegration("DocsSyncStatus", docs), authorizer=authorizer,
         )
         chat_api = integrations.HttpLambdaIntegration("Chat", chat)
         api.add_routes(path="/api/chat", methods=[apigw.HttpMethod.POST],
