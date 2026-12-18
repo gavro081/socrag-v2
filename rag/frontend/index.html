@@ -74,7 +74,17 @@
   .chip { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; background: var(--surface-2);
           color: var(--fg); text-decoration: none; border: 1px solid var(--line); max-width: 100%;
           overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  a.chip:hover { border-color: var(--accent); color: var(--accent); }
+  a.chip:hover, button.chip:hover { border-color: var(--accent); color: var(--accent); cursor: pointer; }
+  .feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px;
+              padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .feedback .sep { width: 1px; height: 14px; background: var(--line); margin: 0 4px; }
+  .fb-btn { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line);
+            background: var(--surface-2); color: var(--fg); line-height: 1.3; }
+  .fb-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .fb-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+                                 border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .fb-btn:disabled { opacity: .5; cursor: default; }
+  .fb-err { color: var(--error-fg); margin-left: 4px; }
   .typing { display: inline-flex; gap: 5px; padding: 4px 0; }
   .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .4;
               animation: blink 1.2s infinite; }
@@ -119,6 +129,13 @@
   .send:disabled { opacity: .4; cursor: default; }
   .send svg { width: 18px; height: 18px; }
   .hint { max-width: 760px; margin: 6px auto 0; font-size: 11.5px; color: var(--muted); text-align: center; }
+  .mode-bar { max-width: 760px; margin: 0 auto 8px; display: flex; align-items: center; gap: 6px;
+              font-size: 12.5px; color: var(--muted); }
+  .mode-btn { font-size: 12.5px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--line);
+              background: var(--surface); color: var(--fg); }
+  .mode-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .mode-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+                                   border-color: var(--accent); color: var(--accent); font-weight: 600; }
 
   @media (max-width: 560px) {
     .bubble { max-width: 92%; }
@@ -180,6 +197,11 @@
 
 <form id="form" hidden>
   <p class="hint" id="memory-note" hidden>After a session expires, the assistant can use up to six recent exchanges. Repeat older details if needed.</p>
+  <div class="mode-bar" role="group" aria-label="Assistant mode">
+    <span>Mode:</span>
+    <button class="mode-btn" id="mode-admin" type="button" aria-pressed="true">Administrative</button>
+    <button class="mode-btn" id="mode-helper" type="button" aria-pressed="false">Study helper</button>
+  </div>
   <div class="composer">
     <textarea id="input" rows="1" maxlength="1000" placeholder="Ask about exams, grades, enrolment…" aria-label="Your question" required></textarea>
     <button class="send" id="send" type="submit" aria-label="Send">
@@ -334,18 +356,97 @@
     box.className = "sources";
     const label = document.createElement("span"); label.textContent = "Sources"; box.appendChild(label);
     sources.forEach((s) => {
-      const safe = s.source_url && /^https:\/\//.test(s.source_url);
-      const chip = document.createElement(safe ? "a" : "span");
-      chip.className = "chip"; chip.textContent = s.title; chip.title = s.title;
-      if (safe) { chip.href = s.source_url; chip.target = "_blank"; chip.rel = "noopener"; }
-      box.appendChild(chip);
+      const url = s.source_url || "";
+      if (/^https:\/\//.test(url)) {
+        const chip = document.createElement("a");
+        chip.className = "chip"; chip.textContent = s.title; chip.title = s.title;
+        chip.href = url; chip.target = "_blank"; chip.rel = "noopener";
+        box.appendChild(chip);
+      } else if (url.startsWith("/api/docs/download?")) {
+        const chip = document.createElement("button");
+        chip.type = "button"; chip.className = "chip"; chip.textContent = s.title; chip.title = "Open " + s.title;
+        chip.onclick = async () => {
+          chip.disabled = true;
+          try {
+            const data = await api(url);
+            if (data.url) window.open(data.url, "_blank", "noopener");
+          } catch {}
+          finally { chip.disabled = false; }
+        };
+        box.appendChild(chip);
+      } else {
+        const chip = document.createElement("span");
+        chip.className = "chip"; chip.textContent = s.title; chip.title = s.title;
+        box.appendChild(chip);
+      }
     });
     bubble.appendChild(box);
   }
 
+  async function saveFeedback(chat, message, patch) {
+    if (!chat.id || !message.turn_id || message.savingFeedback) return;
+    message.savingFeedback = true;
+    message.feedbackError = "";
+    renderThread(chat);
+    try {
+      const path = `${historyPath}/${encodeURIComponent(chat.id)}/turns/${encodeURIComponent(message.turn_id)}/feedback`;
+      const data = await api(path, {method: "POST", body: JSON.stringify(patch)});
+      if (chat.deleted || !token) return;
+      message.feedback = data.feedback || {};
+    } catch {
+      message.feedbackError = "Couldn't save feedback.";
+    } finally {
+      message.savingFeedback = false;
+      if (token && !chat.deleted) renderThread(chat);
+    }
+  }
+
+  function addFeedback(bubble, chat, message) {
+    if (!chat.id || !message.turn_id) return;
+    const fb = message.feedback || {};
+    const bar = document.createElement("div");
+    bar.className = "feedback";
+    const mk = (label, ariaLabel, pressed, patch) => {
+      const btn = action(label, () => saveFeedback(chat, message, patch), "fb-btn");
+      btn.setAttribute("aria-label", ariaLabel);
+      btn.setAttribute("aria-pressed", String(pressed));
+      btn.disabled = !!message.savingFeedback;
+      return btn;
+    };
+    bar.append(
+      mk("👍", "Good answer", fb.rating === "up", {rating: fb.rating === "up" ? null : "up"}),
+      mk("👎", "Bad answer", fb.rating === "down", {rating: fb.rating === "down" ? null : "down"}),
+    );
+    const sep = document.createElement("span"); sep.className = "sep"; sep.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span"); label.textContent = "Right sources?";
+    bar.append(
+      sep, label,
+      mk("Yes", "Right sources", fb.sources_correct === true,
+         {sources_correct: fb.sources_correct === true ? null : true}),
+      mk("No", "Wrong sources", fb.sources_correct === false,
+         {sources_correct: fb.sources_correct === false ? null : false}),
+    );
+    if (message.feedbackError) {
+      const err = document.createElement("span"); err.className = "fb-err"; err.textContent = message.feedbackError;
+      bar.append(err);
+    }
+    bubble.appendChild(bar);
+  }
+
   // Keep requests tied to their original chat, even when another chat is selected.
-  let chats = [], active = null, loadingList = false, listError = "";
+  let chats = [], active = null, loadingList = false, listError = "", currentMode = "administrative";
   const historyPath = "/api/conversations";
+
+  function setMode(mode) {
+    currentMode = mode === "helper" ? "helper" : "administrative";
+    $("mode-admin").setAttribute("aria-pressed", String(currentMode === "administrative"));
+    $("mode-helper").setAttribute("aria-pressed", String(currentMode === "helper"));
+    input.placeholder = currentMode === "helper"
+      ? "Ask about lecture slides, concepts, or labs…"
+      : "Ask about exams, grades, enrolment…";
+  }
+  $("mode-admin").onclick = () => setMode("administrative");
+  $("mode-helper").onclick = () => setMode("helper");
 
   async function api(path, options = {}) {
     if (!valid(token)) {
@@ -531,6 +632,7 @@
         const bubble = addRow("bot");
         bubble.appendChild(renderAnswer(message.content));
         addSources(bubble, message.sources);
+        addFeedback(bubble, chat, message);
       } else {
         addRow("mine").textContent = message.content;
         if (message.status === "failed" && message !== chat.messages.at(-1)) {
@@ -566,13 +668,18 @@
     renderList();
     renderThread(chat);
     try {
+      const payload = {message, session_id: chat.id || null, turn_id: turnId};
+      if (currentMode !== "administrative") payload.mode = currentMode;
       const data = await api("/api/chat", {
-        method: "POST", body: JSON.stringify({message, session_id: chat.id || null, turn_id: turnId}),
+        method: "POST", body: JSON.stringify(payload),
       });
       if (chat.deleted || !token) return;
       chat.id = data.session_id;
       chat.messages.at(-1).status = "completed";
-      chat.messages.push({role: "assistant", content: data.answer, sources: data.sources});
+      chat.messages.push({
+        role: "assistant", turn_id: data.turn_id || turnId,
+        content: data.answer, sources: data.sources,
+      });
     } catch (err) {
       chat.id ||= err.sessionId;
       chat.messages.at(-1).status = "failed";

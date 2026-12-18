@@ -30,6 +30,32 @@ KNOWLEDGE_BASE_ID = os.environ.get("KNOWLEDGE_BASE_ID", "")
 MODEL_ID = os.environ.get("MODEL_ID", "eu.anthropic.claude-haiku-4-5-20251001-v1:0")
 STUB_MODE = os.environ.get("STUB_MODE", "false").lower() == "true"
 RESULTS_PER_SEARCH = 5
+VALID_MODES = {"administrative", "helper"}
+
+HELPER_SYSTEM_PROMPT = """\
+You are a FINKI study helper that explains concepts and helps students learn from course \
+materials (lecture slides, labs, and study notes).
+
+Rules:
+- Use earlier messages to understand references in follow-ups. Verify facts and cite \
+documents using the search results for the current question, even when you answered it before.
+- Call search_faculty_documents before answering. Search in the language of the course \
+materials (Macedonian Cyrillic or English); if the question is in Latin-script Macedonian, \
+also search in Macedonian Cyrillic or key English technical terms from the slides.
+- Answer strictly from the retrieved course materials. Explain clearly, break down steps, \
+and give concrete examples or hints based on the slides. If the retrieved materials do not \
+cover the topic, say plainly that you could not find it in the uploaded course slides/materials \
+and do not invent definitions or formulas.
+- Name the document/presentation and, when visible, the slide or page number.
+- Reply in the language and script of the question: Cyrillic Macedonian -> Cyrillic; \
+Latin-script Macedonian -> Macedonian in Latin letters; English -> English.
+- In a Cyrillic reply, write Macedonian words in Cyrillic (standard English technical terms \
+and code identifiers from the slides may stay in English).
+- End your reply with one last line listing the search results you used, by their [S...] \
+labels, for example "SOURCES: S1, S3". Write "SOURCES: none" if you used none. Always write \
+the word SOURCES in English capitals, whatever the language of the reply. This line is \
+removed before the student sees the answer. Do not mention the [S...] labels anywhere else.
+"""
 
 SYSTEM_PROMPT = """\
 You answer questions about FINKI (Faculty of Computer Science and Engineering, \
@@ -43,7 +69,10 @@ documents using the search results for the current question, even when you answe
 a question is outside what you can answer without searching first. The documents are in \
 Macedonian Cyrillic, so write search queries in Macedonian Cyrillic. If the question is in \
 Latin-script Macedonian (for example "kolku pati mozam da polagam ispit"), convert it to \
-Cyrillic for the search. You may search more than once with different wording.
+Cyrillic for the search. Official laws and rulebooks often use the full name „Факултет за \
+информатички науки и компјутерско инженерство“ instead of the acronym „ФИНКИ“, so if a \
+search using „ФИНКИ“ does not find the answer, search again using the full name or broader \
+topic keywords. You may search more than once with different wording.
 - Answer only from the search results. If they do not contain the answer, say that you could \
 not find it in the faculty documents and suggest asking the Student Office \
 (Студентска служба). Never guess a rule, number or deadline.
@@ -92,8 +121,9 @@ def _script_reminder(prompt: str) -> str:
     after reading Cyrillic documents, whatever the system prompt says."""
     if not _is_latin(prompt):
         return prompt
-    return (f"{prompt}\n\n(Reply in Latin letters, in the language of this question: if it "
-            "is Macedonian, write Macedonian in Latin letters, not Cyrillic.)")
+    return (f"{prompt}\n\n(Reply in Latin letters, in the language of this question: "
+            "if it is English or a short ambiguous word like 'test' or 'hi', reply in English. "
+            "Only reply in Macedonian in Latin letters if the question is clearly written in Macedonian.)")
 
 
 # Macedonian Cyrillic -> Latin, as students write it (ж -> zh, ќ -> kj, ...).
@@ -160,6 +190,7 @@ class _Session:
         self.lock = threading.Lock()
         self.current: tuple[Agent, dict] | None = None
         self.last_turn: str | None = None
+        self.mode: str = "administrative"
 
 
 _sessions: dict[str, _Session] = {}
@@ -193,26 +224,42 @@ def _format_results(results: list[dict], state: dict) -> str:
     return "\n\n---\n\n".join(blocks)
 
 
-def _new_agent(history: list[dict]) -> tuple[Agent, dict]:
+def _new_agent(history: list[dict], mode: str = "administrative") -> tuple[Agent, dict]:
     state: dict = {"sources": [], "turn": set(), "labels_lock": threading.Lock()}
+    is_helper = mode == "helper"
 
     @tool
     def search_faculty_documents(query: str) -> str:
-        """Search FINKI's official documents (study and exam rules, grading scale,
-        procedures, partnership packages for companies). Returns the most relevant
-        passages, each with an [S...] label and its document title.
+        """Search FINKI's documents. In administrative mode searches official rules, grading,
+        procedures and fees; in helper mode searches course lecture slides and study materials.
+        Returns the most relevant passages, each with an [S...] label and its document title.
 
         Args:
-            query: What to look for, written in Macedonian Cyrillic.
+            query: What to look for (Macedonian Cyrillic, or English technical terms for slides).
         """
-        response = kb_client.retrieve(
-            knowledgeBaseId=KNOWLEDGE_BASE_ID,
-            retrievalQuery={"text": query},
-            retrievalConfiguration={
-                "vectorSearchConfiguration": {"numberOfResults": RESULTS_PER_SEARCH}
-            },
-        )
-        log.info("search %r -> %d results", query, len(response["retrievalResults"]))
+        vec_cfg: dict = {"numberOfResults": RESULTS_PER_SEARCH}
+        if is_helper:
+            vec_cfg["filter"] = {"equals": {"key": "doc_type", "value": "educational"}}
+            response = kb_client.retrieve(
+                knowledgeBaseId=KNOWLEDGE_BASE_ID,
+                retrievalQuery={"text": query},
+                retrievalConfiguration={"vectorSearchConfiguration": vec_cfg},
+            )
+        else:
+            vec_cfg["filter"] = {"equals": {"key": "doc_type", "value": "administrative"}}
+            response = kb_client.retrieve(
+                knowledgeBaseId=KNOWLEDGE_BASE_ID,
+                retrievalQuery={"text": query},
+                retrievalConfiguration={"vectorSearchConfiguration": vec_cfg},
+            )
+            if not response.get("retrievalResults"):
+                # Backwards-compatible fallback when older KB docs do not carry doc_type yet.
+                response = kb_client.retrieve(
+                    knowledgeBaseId=KNOWLEDGE_BASE_ID,
+                    retrievalQuery={"text": query},
+                    retrievalConfiguration={"vectorSearchConfiguration": {"numberOfResults": RESULTS_PER_SEARCH}},
+                )
+        log.info("search (%s) %r -> %d results", mode, query, len(response["retrievalResults"]))
         return _format_results(response["retrievalResults"], state)
 
     # History is plain dialogue. Never replay tool calls, source labels or
@@ -223,7 +270,7 @@ def _new_agent(history: list[dict]) -> tuple[Agent, dict]:
         messages.append({"role": "assistant", "content": [{"text": turn["answer"]}]})
     agent = Agent(
         model=BedrockModel(model_id=MODEL_ID, region_name=REGION, temperature=0.2),
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=HELPER_SYSTEM_PROMPT if is_helper else SYSTEM_PROMPT,
         messages=messages,
         tools=[search_faculty_documents],
         callback_handler=None,
@@ -243,6 +290,7 @@ def invoke(payload: dict, context) -> dict:
     session_id = getattr(context, "session_id", None) or "local"
     history = payload.get("history", [])
     turn_id = payload.get("turn_id")
+    mode = payload.get("mode") if payload.get("mode") in VALID_MODES else "administrative"
     previous = history[-1]["turn_id"] if history else None
     with _sessions_lock:
         if session_id not in _sessions:
@@ -251,9 +299,10 @@ def invoke(payload: dict, context) -> dict:
 
     with session.lock:
         # A timed-out invocation may have advanced Strands without committing
-        # the turn in DynamoDB. Rebuild only when the two histories diverge.
-        if session.current is None or (turn_id and session.last_turn != previous):
-            session.current = _new_agent(history)
+        # the turn in DynamoDB. Rebuild only when the two histories diverge or mode changes.
+        if session.current is None or session.mode != mode or (turn_id and session.last_turn != previous):
+            session.current = _new_agent(history, mode=mode)
+            session.mode = mode
         agent, state = session.current
         state["turn"] = set()
         try:

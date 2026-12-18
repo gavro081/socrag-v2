@@ -59,6 +59,18 @@ class ChatHistory(unittest.TestCase):
         self.assertEqual(result["headers"]["cache-control"], "no-store")
         return json.loads(result["body"])
 
+    def feedback(self, session, turn_id, body, user="student", expected=200):
+        event = {
+            "routeKey": "POST /api/conversations/{id}/turns/{turn_id}/feedback",
+            "pathParameters": {"id": session, "turn_id": turn_id},
+            "requestContext": {"authorizer": {"jwt": {"claims": {"sub": user}}}},
+            "body": json.dumps(body),
+        }
+        result = self.chat.handler(event, None)
+        self.assertEqual(result["statusCode"], expected, result)
+        self.assertEqual(result["headers"]["cache-control"], "no-store")
+        return json.loads(result["body"])
+
     def test_list_all_pages_and_owner_isolation(self):
         self.history(user=None, expected=401)
         self.assertEqual(self.history()["conversations"], [])
@@ -316,3 +328,51 @@ class ChatHistory(unittest.TestCase):
         self.assertNotIn("internal", result["error"])
         question, = self.messages.scan()["Items"]
         self.assertEqual((question["role"], question["status"]), ("user", "failed"))
+
+    def test_feedback_answer_and_sources_rating(self):
+        turn = str(uuid.uuid4())
+        reply = self.send("Колку пати?", turn=turn)
+        session = reply["session_id"]
+        self.assertEqual(reply["turn_id"], turn)
+
+        # Save answer rating, then source relevance; both persist together.
+        res1 = self.feedback(session, turn, {"rating": "up"})
+        self.assertEqual(res1["feedback"]["rating"], "up")
+        self.assertIn("updated_at", res1["feedback"])
+
+        res2 = self.feedback(session, turn, {"sources_correct": False})
+        self.assertEqual(res2["feedback"]["rating"], "up")
+        self.assertIs(res2["feedback"]["sources_correct"], False)
+
+        # Returned by GET /api/conversations/{id}.
+        messages = self.history(session)["messages"]
+        self.assertEqual(messages[1]["feedback"]["rating"], "up")
+        self.assertIs(messages[1]["feedback"]["sources_correct"], False)
+
+        # Clearing both fields removes feedback cleanly.
+        self.feedback(session, turn, {"rating": None, "sources_correct": None})
+        messages = self.history(session)["messages"]
+        self.assertNotIn("feedback", messages[1])
+
+        # Validation, auth, and owner isolation.
+        self.feedback(session, turn, {}, expected=400)
+        self.feedback(session, turn, {"rating": "maybe"}, expected=400)
+        self.feedback(session, turn, {"sources_correct": "yes"}, expected=400)
+        self.feedback(session, turn, {"rating": "up"}, user=None, expected=401)
+        self.feedback(session, turn, {"rating": "up"}, user="other", expected=404)
+        self.feedback(session, str(uuid.uuid4()), {"rating": "up"}, expected=404)
+        self.feedback(session, "not-a-uuid", {"rating": "up"}, expected=404)
+
+    def test_chat_mode_forwarding_and_validation(self):
+        event = {
+            "routeKey": "POST /api/chat",
+            "requestContext": {"authorizer": {"jwt": {"claims": {"sub": "student"}}}},
+            "body": json.dumps({"message": "Објасни рекурзија", "turn_id": str(uuid.uuid4()), "mode": "helper"}),
+        }
+        res = self.chat.handler(event, None)
+        self.assertEqual(res["statusCode"], 200, res)
+        forwarded = json.loads(self.agent.invoke_agent_runtime.call_args.kwargs["payload"])
+        self.assertEqual(forwarded["mode"], "helper")
+
+        bad = {**event, "body": json.dumps({"message": "Hi", "turn_id": str(uuid.uuid4()), "mode": "unknown"})}
+        self.assertEqual(self.chat.handler(bad, None)["statusCode"], 400)

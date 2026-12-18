@@ -51,9 +51,9 @@ def load_agent(model: str):
     return agent
 
 
-def ask(agent, question: str, session_id: str, expected: str | None = None) -> None:
+def ask(agent, question: str, session_id: str, expected: str | None = None, mode: str = "administrative") -> None:
     start = time.time()
-    reply = agent.invoke({"prompt": question}, types.SimpleNamespace(session_id=session_id))
+    reply = agent.invoke({"prompt": question, "mode": mode}, types.SimpleNamespace(session_id=session_id))
     print(f"\n=== {question}  [{time.time() - start:.1f} s]")
     if expected:
         print(f"expected: {expected}")
@@ -68,6 +68,8 @@ def main() -> int:
     parser.add_argument("--eval", help="ids from rag/eval/questions.json, e.g. q12,q17 (or 'all')")
     parser.add_argument("--repeat", type=int, default=1, help="ask each question this many times")
     parser.add_argument("--model", default=DEFAULT_MODEL, help=f"model or inference profile id (default {DEFAULT_MODEL})")
+    parser.add_argument("--mode", choices=["administrative", "helper"], default="administrative",
+                        help="agent mode: administrative (default) or helper (lecture slides)")
     parser.add_argument("--pause", type=float, default=20, help="seconds between questions (quota)")
     args = parser.parse_args()
 
@@ -79,7 +81,7 @@ def main() -> int:
                  if wanted is None or q["id"] in wanted]
 
     agent = load_agent(args.model)
-    print(f"model: {args.model}")
+    print(f"model: {args.model}  mode: {args.mode}")
 
     if not runs:
         session = str(uuid.uuid4())
@@ -91,7 +93,7 @@ def main() -> int:
                 break
             if not question:
                 break
-            ask(agent, question, session)
+            ask(agent, question, session, mode=args.mode)
         return 0
 
     first = True
@@ -100,7 +102,7 @@ def main() -> int:
             if not first:
                 time.sleep(args.pause)
             first = False
-            ask(agent, question, str(uuid.uuid4()), expected)
+            ask(agent, question, str(uuid.uuid4()), expected, mode=args.mode)
     return 0
 
 

@@ -36,6 +36,7 @@ from constructs import Construct
 
 RAG = Path(__file__).resolve().parents[1] / "rag"
 LAMBDA_BOTO3 = "boto3==1.44.3"  # bundled: the runtime's boto3 may lack bedrock-agentcore
+DOCS_PYPDF = "pypdf==7.4.1"  # pure Python: safe for local bundling onto linux/arm64 Lambda
 
 # Created by hand once per account (see README), never in code:
 #   Secrets Manager secret: JSON {"client_id": "...", "client_secret": "..."} of the Google OAuth client
@@ -58,6 +59,20 @@ class ChatLambdaBundle:
         return True
 
 
+@jsii.implements(ILocalBundling)
+class DocsLambdaBundle:
+    """Builds the Docs Lambda zip on this machine: handler + metadata parser + pure-Python pypdf."""
+
+    def try_bundle(self, output_dir: str, *args, **kwargs) -> bool:
+        for name in ("handler.py", "markdown_metadata.py"):
+            shutil.copy(RAG / "docs_lambda" / name, Path(output_dir) / name)
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", DOCS_PYPDF, "--target", output_dir, "--quiet"],
+            check=True,
+        )
+        return True
+
+
 class RagAppStack(Stack):
     def __init__(
         self,
@@ -70,6 +85,7 @@ class RagAppStack(Stack):
         documents_bucket: s3.IBucket,
         model_id: str,
         stub_mode: bool,
+        data_source_id: str | None = None,
         domain_name: str | None = None,
         certificate: acm.ICertificate | None = None,
         **kwargs,
@@ -212,7 +228,7 @@ class RagAppStack(Stack):
         ))
         conversations.grant(chat, "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query",
                             "dynamodb:DeleteItem", "dynamodb:ConditionCheckItem")
-        messages.grant(chat, "dynamodb:Query", "dynamodb:PutItem", "dynamodb:DeleteItem")
+        messages.grant(chat, "dynamodb:Query", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem")
 
         api = apigw.HttpApi(self, "Api", create_default_stage=False)
         api.add_stage(
@@ -323,22 +339,54 @@ class RagAppStack(Stack):
         docs = lambda_.Function(
             self, "DocsFunction", runtime=lambda_.Runtime.PYTHON_3_13,
             architecture=lambda_.Architecture.ARM_64, handler="handler.handler",
-            code=lambda_.Code.from_asset(str(RAG / "docs_lambda"), exclude=["__pycache__"]),
-            timeout=Duration.seconds(28), memory_size=256,
-            environment={"DOCUMENTS_BUCKET": documents_bucket.bucket_name},
+            code=lambda_.Code.from_asset(
+                str(RAG / "docs_lambda"),
+                bundling=BundlingOptions(
+                    image=lambda_.Runtime.PYTHON_3_13.bundling_image,
+                    local=DocsLambdaBundle(),
+                    command=[
+                        "bash", "-c",
+                        f"pip install {DOCS_PYPDF} -t /asset-output && cp handler.py markdown_metadata.py /asset-output/",
+                    ],
+                ),
+            ),
+            timeout=Duration.seconds(28), memory_size=512,
+            environment={
+                "DOCUMENTS_BUCKET": documents_bucket.bucket_name,
+                "KNOWLEDGE_BASE_ID": knowledge_base_id,
+                "DATA_SOURCE_ID": data_source_id or "",
+                "MODEL_ID": model_id,
+                "REGION": self.region,
+            },
         )
         docs.add_to_role_policy(iam.PolicyStatement(
             actions=["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
             resources=[documents_bucket.arn_for_objects("documents/staff-*"),
+                       documents_bucket.arn_for_objects("originals/staff-*"),
                        documents_bucket.arn_for_objects("upload-locks/staff-*")],
         ))
         docs.add_to_role_policy(iam.PolicyStatement(
             actions=["s3:ListBucket"], resources=[documents_bucket.bucket_arn],
             conditions={"StringLike": {"s3:prefix": "documents/staff-*"}},
         ))
+        docs.add_to_role_policy(iam.PolicyStatement(
+            actions=["bedrock:StartIngestionJob"],
+            resources=[knowledge_base_arn],
+        ))
+        docs.add_to_role_policy(iam.PolicyStatement(
+            actions=["bedrock:InvokeModel"],
+            resources=[
+                f"arn:{self.partition}:bedrock:{self.region}:{self.account}:inference-profile/{model_id}",
+                f"arn:{self.partition}:bedrock:*::foundation-model/{base_model_id}",
+            ],
+        ))
         api.add_routes(
             path="/api/docs/uploads", methods=[apigw.HttpMethod.POST],
             integration=integrations.HttpLambdaIntegration("Docs", docs), authorizer=authorizer,
+        )
+        api.add_routes(
+            path="/api/docs/download", methods=[apigw.HttpMethod.GET],
+            integration=integrations.HttpLambdaIntegration("DocsDownload", docs), authorizer=authorizer,
         )
         chat_api = integrations.HttpLambdaIntegration("Chat", chat)
         api.add_routes(path="/api/chat", methods=[apigw.HttpMethod.POST],
@@ -346,6 +394,8 @@ class RagAppStack(Stack):
         api.add_routes(path="/api/conversations", methods=[apigw.HttpMethod.GET],
                        integration=chat_api, authorizer=authorizer)
         api.add_routes(path="/api/conversations/{id}", methods=[apigw.HttpMethod.GET, apigw.HttpMethod.DELETE],
+                       integration=chat_api, authorizer=authorizer)
+        api.add_routes(path="/api/conversations/{id}/turns/{turn_id}/feedback", methods=[apigw.HttpMethod.POST],
                        integration=chat_api, authorizer=authorizer)
 
         deployment.BucketDeployment(

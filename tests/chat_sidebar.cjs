@@ -50,10 +50,21 @@ async function exercise(browser, width) {
       const chat = chats.get(id) || {conversation: {conversation_id: id, title: body.message}, messages: []};
       const sources = [{title: "Правилник", source_url: "https://example.org/rules"}];
       const answer = "**Answer** " + body.message;
-      chat.messages.push({role: "user", content: body.message, status: "completed"},
-                         {role: "assistant", content: answer, sources});
+      chat.messages.push({role: "user", turn_id: body.turn_id, content: body.message, status: "completed"},
+                         {role: "assistant", turn_id: body.turn_id, content: answer, sources});
       chats.set(id, chat);
-      return send({answer, sources, session_id: id});
+      return send({answer, sources, session_id: id, turn_id: body.turn_id});
+    }
+    const fbMatch = url.pathname.match(/^\/api\/conversations\/([^/]+)\/turns\/([^/]+)\/feedback$/);
+    if (fbMatch && req.method() === "POST") {
+      const [, cid, tid] = fbMatch;
+      const msg = chats.get(cid)?.messages.find(m => m.role === "assistant" && m.turn_id === tid);
+      if (!msg) return send({error: "Missing"}, 404);
+      const body = req.postDataJSON();
+      msg.feedback = {...(msg.feedback || {})};
+      if ("rating" in body) body.rating === null ? delete msg.feedback.rating : (msg.feedback.rating = body.rating);
+      if ("sources_correct" in body) body.sources_correct === null ? delete msg.feedback.sources_correct : (msg.feedback.sources_correct = body.sources_correct);
+      return send({turn_id: tid, feedback: msg.feedback});
     }
     const id = url.pathname.split("/").pop();
     if (req.method() === "DELETE") {
@@ -113,6 +124,10 @@ async function exercise(browser, width) {
   assert.deepEqual(await page.locator(".mine").allTextContents(), ["Ocenki", "Slow"]);
   assert.equal(await page.locator("a.chip").first().getAttribute("href"), "https://example.org/rules");
   assert.equal(await page.locator(".answer strong").count(), 2);
+  await page.locator('[aria-label="Good answer"]').first().click();
+  await page.locator('[aria-label="Good answer"][aria-pressed="true"]').first().waitFor();
+  await page.locator('[aria-label="Wrong sources"]').first().click();
+  await page.locator('[aria-label="Wrong sources"][aria-pressed="true"]').first().waitFor();
   await visible("#memory-note");
   if (process.env.SIDEBAR_PREVIEW) await page.screenshot({path: path.join(process.env.SIDEBAR_PREVIEW, "chat-" + width + ".png")});
   await menu();

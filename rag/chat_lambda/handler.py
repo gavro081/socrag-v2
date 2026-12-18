@@ -20,6 +20,7 @@ MAX_MESSAGE_CHARS = 1000
 PAGE_SIZE = 50
 HISTORY_TURNS = 6
 HISTORY_CHARS = 12_000
+VALID_MODES = {"administrative", "helper"}
 # Longer than the Lambda's 29 s timeout. A retry can recover a killed invocation.
 PENDING_LIMIT = timedelta(seconds=35)
 
@@ -121,14 +122,70 @@ def _delete_chat(key, chat):
     return _response(200, {"deleted": True})
 
 
+def _save_feedback(event, conversation_id, turn_id):
+    try:
+        raw = event.get("body") or "{}"
+        body = json.loads(base64.b64decode(raw) if event.get("isBase64Encoded") else raw)
+        if not isinstance(body, dict):
+            raise ValueError
+        has_rating = "rating" in body
+        has_sources = "sources_correct" in body
+        if not has_rating and not has_sources:
+            raise ValueError
+        if has_rating and body["rating"] not in ("up", "down", None):
+            raise ValueError
+        if has_sources and body["sources_correct"] is not None and not isinstance(body["sources_correct"], bool):
+            raise ValueError
+    except (ValueError, TypeError):
+        return _response(400, {"error": "Invalid feedback payload."})
+
+    rows = _find_turn(conversation_id, turn_id)
+    answer = next((row for row in rows if row.get("role") == "assistant"), None)
+    if not answer:
+        return _response(404, {"error": "This answer is unavailable."})
+
+    feedback = dict(answer.get("feedback") or {})
+    feedback.pop("updated_at", None)
+    if has_rating:
+        if body["rating"] is None:
+            feedback.pop("rating", None)
+        else:
+            feedback["rating"] = body["rating"]
+    if has_sources:
+        if body["sources_correct"] is None:
+            feedback.pop("sources_correct", None)
+        else:
+            feedback["sources_correct"] = body["sources_correct"]
+
+    if feedback:
+        feedback["updated_at"] = datetime.now(timezone.utc).isoformat()
+        db.update_item(
+            TableName=MESSAGES,
+            Key=_encode({"conversation_id": conversation_id, "message_key": answer["message_key"]}),
+            UpdateExpression="SET feedback = :fb",
+            ConditionExpression="attribute_exists(message_key)",
+            ExpressionAttributeValues=_encode({":fb": feedback}),
+        )
+    else:
+        db.update_item(
+            TableName=MESSAGES,
+            Key=_encode({"conversation_id": conversation_id, "message_key": answer["message_key"]}),
+            UpdateExpression="REMOVE feedback",
+            ConditionExpression="attribute_exists(message_key)",
+        )
+    return _response(200, {"turn_id": turn_id, "feedback": feedback})
+
+
 def _handle_conversation_routes(event, user_id, route):
     if route == "GET /api/conversations":
         return _list_chats(user_id)
-    if route not in ("GET /api/conversations/{id}", "DELETE /api/conversations/{id}"):
+    if route not in ("GET /api/conversations/{id}", "DELETE /api/conversations/{id}",
+                     "POST /api/conversations/{id}/turns/{turn_id}/feedback"):
         return _response(404, {"error": "Unknown route."})
     missing = _response(404, {"error": "This chat is unavailable."})
+    params = event.get("pathParameters") or {}
     try:
-        conversation_id = str(uuid.UUID(str((event.get("pathParameters") or {}).get("id"))))
+        conversation_id = str(uuid.UUID(str(params.get("id"))))
     except ValueError:
         return missing
     key = {"user_id": user_id, "conversation_id": conversation_id}
@@ -139,6 +196,12 @@ def _handle_conversation_routes(event, user_id, route):
         return _delete_chat(key, chat)
     if chat.get("deleting"):
         return missing
+    if route == "POST /api/conversations/{id}/turns/{turn_id}/feedback":
+        try:
+            turn_id = str(uuid.UUID(str(params.get("turn_id"))))
+        except ValueError:
+            return _response(404, {"error": "This answer is unavailable."})
+        return _save_feedback(event, conversation_id, turn_id)
     return _read_chat(chat, (event.get("queryStringParameters") or {}).get("cursor"))
 
 
@@ -205,7 +268,7 @@ def _save(chat, question, answer=None):
     db.transact_write_items(TransactItems=writes)
 
 
-def _chat(user_id, session_id, turn_id, message):
+def _chat(user_id, session_id, turn_id, message, mode="administrative"):
     # A lost first response leaves the browser without a session_id. Repeating
     # the first turn must resolve to the same server-generated, user-scoped ID.
     conversation_id = session_id or str(uuid.uuid5(uuid.NAMESPACE_URL, f"socrag:{user_id}:{turn_id}"))
@@ -223,7 +286,8 @@ def _chat(user_id, session_id, turn_id, message):
         if rows and rows[0]["content"] != message:
             return _response(409, {"error": "That turn ID already belongs to another message."})
         if len(rows) == 2:
-            return _response(200, {**session, "answer": rows[1]["content"], "sources": rows[1]["sources"]})
+            return _response(200, {**session, "turn_id": turn_id,
+                                   "answer": rows[1]["content"], "sources": rows[1]["sources"]})
         if chat.get("pending_turn"):
             if now - datetime.fromisoformat(chat["updated_at"]) < PENDING_LIMIT:
                 return _response(409, {**session, "error": "A reply is still pending. Retry shortly."})
@@ -250,12 +314,14 @@ def _chat(user_id, session_id, turn_id, message):
     _save(chat, question)
 
     try:
+        agent_payload = {"prompt": message, "turn_id": turn_id, "history": history}
+        if mode != "administrative":
+            agent_payload["mode"] = mode
         result = agentcore.invoke_agent_runtime(
             agentRuntimeArn=AGENT_RUNTIME_ARN, qualifier="DEFAULT",
             runtimeSessionId=f"{user_id}-{conversation_id}",
             contentType="application/json", accept="application/json",
-            payload=json.dumps({"prompt": message, "turn_id": turn_id, "history": history},
-                               ensure_ascii=False).encode("utf-8"),
+            payload=json.dumps(agent_payload, ensure_ascii=False).encode("utf-8"),
         )
         reply = json.loads(result["response"].read(), parse_float=Decimal)
         if "error" in reply or not isinstance(reply.get("answer"), str) or not reply["answer"].strip():
@@ -273,7 +339,8 @@ def _chat(user_id, session_id, turn_id, message):
     answer = {**question, "message_key": question["message_key"][:-1] + "1",
               "role": "assistant", "content": reply["answer"], "sources": reply.get("sources", [])}
     _save(chat, question, answer)
-    return _response(200, {**session, "answer": answer["content"], "sources": answer["sources"]})
+    return _response(200, {**session, "turn_id": turn_id,
+                           "answer": answer["content"], "sources": answer["sources"]})
 
 
 def _send(event, user_id):
@@ -290,10 +357,13 @@ def _send(event, user_id):
         session_id = body.get("session_id")
         if session_id is not None:
             session_id = str(uuid.UUID(str(session_id)))
+        mode = body.get("mode", "administrative")
+        if not isinstance(mode, str) or mode not in VALID_MODES:
+            raise ValueError
     except (ValueError, TypeError):
         return _response(400, {"error": "Check the message and chat identifiers."})
 
-    return _chat(user_id, session_id, turn_id, message)
+    return _chat(user_id, session_id, turn_id, message, mode=mode)
 
 
 def handler(event, context):
