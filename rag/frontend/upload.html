@@ -166,7 +166,7 @@
         throw new Error("Source URL must start with https://.");
       }
 
-      const payload = {filename: file.name};
+      const payload = {filename: file.name, doc_type: typeSelect.value};
       if (ext === "md" || ext === "txt") {
         let text;
         try { text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()); }
@@ -176,7 +176,6 @@
       } else {
         payload.content_base64 = bytesToBase64(new Uint8Array(await file.arrayBuffer()));
       }
-      if (typeSelect.value !== "administrative") payload.doc_type = typeSelect.value;
       if (titleInput.value.trim()) payload.title = titleInput.value.trim();
       if (docUrl) payload.authority_url = docUrl;
       if (autoMeta.checked) payload.auto_metadata = true;
