@@ -27,7 +27,7 @@ Cyrillic and in Latin script) against cost per answer and speed.
   - Sonnet invented contact details once (an email and website not in the documents), and is
     slower (4–10 s against 3–6 s).
 
-- **2026-12-18 update:** Probed `global.openai.gpt-5.6-luna` and `global.openai.gpt-6-luna` on account `899952150629` in `eu-north-1`, `eu-west-1`, and `us-east-1`; both returned `AccessDeniedException: not available for this account`. Staying on English + Claude Haiku 4.5 until Luna access is clarified with Filip / AWS.
+- **2026-12-18 update:** Probed `global.openai.gpt-5.6-luna` and `global.openai.gpt-6-luna` in `eu-north-1`, `eu-west-1`, and `us-east-1`; both returned `AccessDeniedException: not available for this account`. Staying on English + Claude Haiku 4.5 until Luna access is clarified with Filip / AWS.
 
 **How to decide:**
 - Run the test questions (`scripts/agent_local.py --eval all --model <id>`) on each candidate model, several
