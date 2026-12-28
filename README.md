@@ -125,7 +125,7 @@ shared stacks on `main`.
 | `rag/agent/` | Strands agent with one tool that searches the Knowledge Base |
 | `rag/chat_lambda/` | Passes chat messages from the API to the agent |
 | `rag/docs_lambda/` | Validates staff uploads and writes Markdown and citation metadata to S3 |
-| `rag/frontend/` | Chat and staff Markdown upload pages, with shared styles and session helpers |
+| `rag/frontend/` | Chat and staff document upload pages, with shared styles and session helpers |
 | `rag/eval/questions.json` | Test questions with expected documents and answers |
 | `scripts/kb_upload.py` | Uploads the documents with their metadata and syncs the Knowledge Base |
 | `scripts/eval_retrieval.py` | Runs the test questions against the Knowledge Base (and the deployed agent with `--answers`) |
@@ -140,33 +140,42 @@ python scripts/kb_upload.py           # upload the documents + sync (changes dev
 python scripts/eval_retrieval.py      # does each test question find the right document?
 ```
 
-### Staff Markdown uploads
+### Staff document uploads
 
-Members of the Cognito `staff` group can select **Upload document** in the chat
-header. Choose one UTF-8 `.md` file up to 1 MiB, including its optional
-[citation header](rag/documents/README.md). Reusing a filename replaces the
-previous staff upload with that name.
+Members of the Cognito `staff` group can choose **Upload document** in chat.
+Upload one Markdown (1 MiB), UTF-8 text, PDF or PPTX file (5 MiB each), or a ZIP
+up to 16 MiB containing up to three of those documents. Extraction is text only.
+Select Administrative for regulations or Educational for Study helper material.
+One mode and one auto-draft setting apply to the entire ZIP. Individual files
+retain their own titles and sources, including [Markdown headers](rag/documents/README.md).
 
-The [upload page](rag/frontend/upload.html) sends one authenticated
-`POST /api/docs/uploads` with JSON fields `filename` and `content`. The content
-includes the header. [Docs Lambda](rag/docs_lambda/handler.py) checks staff
-membership, validates the file, extracts the metadata and writes both S3 objects.
-For `rules.md` these are `documents/staff-rules.md` and
-`documents/staff-rules.md.metadata.json`. A successful response returns
-`{"filename":"rules.md"}`. The browser never contacts S3.
+- **Single document** — The page sends the file to `POST /api/docs/uploads`.
+  Docs Lambda saves it and requests a Knowledge Base sync.
+- **ZIP** — The page creates a batch via `POST /api/docs/batches` and sends
+  the archive to a private S3 staging key using a signed PUT. Wait for the
+  upload confirmation before closing the page. The workflow continues on AWS.
+  Reloading the page in the same tab resumes tracking the latest active batch.
+  Only the creating staff member can read `GET /api/docs/batches/{id}`.
 
-**Deploy the upload page and API together.** The previous presigned URL client
-and the new Lambda use different request and response formats. The local frontend
-proxy also uses the deployed API.
+Folders are flattened. Matching staff output names replace previous uploads.
+For example, `notes.pdf` and `notes.md` both target `documents/staff-notes.md`,
+so a ZIP containing both is rejected. Originals of PDFs and presentations
+are available to signed-in readers through short-lived download links.
 
-**Indexing is manual.** Once uploads finish, sync the `documents` data source
-in Bedrock. Check a known passage and its citation as an ordinary signed-in reader.
-The repository uploader preserves staff files and their metadata during cleanup.
+[Step Functions](infra/zip_workflow.py) processes one document at a time.
+After all results arrive, saved files can sync even if another file was
+rejected. A failed rollback or uncertain write blocks the batch sync.
+Avoid overlapping CLI or individual uploads during a batch because Bedrock
+indexes the shared data source. Check the execution named with the batch UUID
+in eu-north-1 if processing stops. For recovery, inspect all objects in
+the [lock backup](docs/worklog/2026-12-13-codex-chat-history-and-uploads.md#watch-out),
+including the original PDF or presentation when present. Temporary S3 inputs
+expire after one day and DynamoDB job records have a seven-day TTL.
 
-Lambda locks each filename during replacement and backs up the previous pair.
-The two S3 writes are separate. If an upload fails, retry as directed by the
-page. If a lock persists or recovery fails, pause syncing and follow the
-[recovery notes](docs/worklog/2026-12-13-codex-chat-history-and-uploads.md#watch-out).
+Deploy both stacks together after approval. The local frontend proxy uses the
+deployed API. The standalone dev server only simulates single-file uploads.
+For offline checks use `python -m unittest discover -s tests` and
+`node tests/chat_sidebar.cjs` with Playwright and Chrome installed.
 
 ### Sign-in (one-time setup, already done)
 

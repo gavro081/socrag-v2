@@ -30,6 +30,8 @@ as Markdown headings in the body.
   `*.md` files except `README.md`. The `staff-` prefix is reserved. Run
   `python scripts/kb_upload.py --dry-run` from the repository root to inspect
   the extracted metadata locally.
-- **Staff uploads** use the [upload page](../../README.md#staff-markdown-uploads)
-  for one file up to 1 MiB. Docs Lambda saves the file and metadata under the
-  `documents/staff-` prefix. A maintainer syncs the Knowledge Base afterwards.
+- **Staff uploads** use the [upload page](../../README.md#staff-document-uploads)
+  for a single document or a ZIP with up to three files. The shared processor
+  saves Markdown and metadata under `documents/staff-`. The workflow requests
+  one sync after the batch finishes when at least one file was saved safely
+  and no writes need recovery.
