@@ -29,6 +29,12 @@
   #upload-status:not(:empty) { padding: 10px 12px; margin-top: 16px; border-radius: 8px;
                                background: var(--surface-2); color: var(--fg); overflow-wrap: anywhere; }
   #upload-status.error:not(:empty) { color: var(--error-fg); background: var(--error-bg); }
+  #batch { margin-top: 20px; padding: 16px; border-radius: 10px; background: var(--surface-2);
+           font-size: 14px; overflow-wrap: anywhere; }
+  #batch progress { width: 100%; margin: 10px 0; accent-color: var(--accent); }
+  #batch ul { padding: 0; list-style: none; margin: 0; }
+  #batch li { margin-top: 8px; }
+  #batch .error { color: var(--error-fg); }
 </style>
 </head>
 <body>
@@ -45,9 +51,9 @@
 <main>
   <form id="upload" hidden>
     <h2>Upload document</h2>
-    <p>Upload a Markdown (.md, up to 1 MiB) or text/PDF/PPTX file (up to 5 MiB, text only). The Knowledge Base sync starts automatically.</p>
-    <label for="upload-file">Document file (.md, .txt, .pdf, .pptx)</label>
-    <input id="upload-file" type="file" accept=".md,.txt,.pdf,.pptx" aria-describedby="help" required>
+    <p>Upload a Markdown (.md, up to 1 MiB) or text/PDF/PPTX file (up to 5 MiB, text only). Or choose a ZIP up to 16 MiB with up to three of these files. One document mode applies to the whole ZIP.</p>
+    <label for="upload-file">Document or ZIP archive</label>
+    <input id="upload-file" type="file" accept=".md,.txt,.pdf,.pptx,.zip" aria-describedby="help" required>
     <p id="help">Using the same filename replaces an earlier staff upload. Images/diagrams in slides are skipped.</p>
 
     <label for="doc-type">Document mode</label>
@@ -56,12 +62,14 @@
       <option value="educational">Educational (lecture slides, labs, course notes)</option>
     </select>
 
+    <div id="overrides">
     <label for="doc-title">Title (optional)</label>
     <input id="doc-title" type="text" maxlength="200" placeholder="Leave blank to use file header or auto-draft">
 
     <label for="doc-url">Official source URL (optional)</label>
     <input id="doc-url" type="url" maxlength="500" placeholder="https://finki.ukim.mk/...">
 
+    </div>
     <label class="check">
       <input id="auto-meta" type="checkbox">
       Auto-draft metadata from first 3 pages/slides (when no Markdown header)
@@ -69,6 +77,12 @@
 
     <p id="upload-status" role="status"></p>
     <div class="actions"><button id="submit" type="submit" disabled>Upload document</button></div>
+    <section id="batch" hidden aria-live="polite">
+      <strong id="batch-name"></strong>
+      <progress id="progress" aria-label="Files processed"></progress>
+      <p id="batch-state"></p>
+      <ul id="batch-files"></ul>
+    </section>
   </form>
 </main>
 <script src="/session.js"></script>
@@ -90,16 +104,25 @@
   function checkAccess() {
     if (!isStaff(store.get("access-token"))) return denyAccess();
     form.hidden = false;
+    const id = store.get("upload-batch");
+    if (id) pollBatch(id);
   }
   window.addEventListener("pageshow", checkAccess);
+
+  function showZipOptions(zip) {
+    document.getElementById("overrides").hidden = zip;
+    titleInput.disabled = urlInput.disabled = zip;
+    submit.textContent = zip ? "Upload ZIP" : "Upload document";
+  }
 
   picker.addEventListener("change", () => {
     status.textContent = "";
     const file = picker.files[0];
+    showZipOptions(/\.zip$/i.test(file?.name || ""));
     submit.disabled = !file;
     if (file) {
       autoMeta.checked = /\.(pdf|pptx|txt)$/i.test(file.name);
-      typeSelect.value = /\.pptx$/i.test(file.name) ? "educational" : "administrative";
+      if (!/\.zip$/i.test(file.name)) typeSelect.value = /\.pptx$/i.test(file.name) ? "educational" : "administrative";
     }
   });
 
@@ -110,6 +133,101 @@
       bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
     }
     return btoa(bin);
+  }
+
+  const panel = document.getElementById("batch");
+  const batchState = document.getElementById("batch-state");
+  const progress = document.getElementById("progress");
+  const fileList = document.getElementById("batch-files");
+  const batchLabels = {
+    PENDING_UPLOAD: "Waiting for archive processing…",
+    PROCESSING: "Processing documents…",
+    SYNCING: "Documents saved. Waiting for Knowledge Base sync…",
+    COMPLETED: "All documents are ready to search.",
+    PARTIAL_SUCCESS: "Saved documents are ready to search. Check the rejected files below.",
+    EXPIRED: "Upload expired. Please select the ZIP again.",
+    NEEDS_RECOVERY: "Processing stopped. Ask the team to check storage before syncing.",
+    SYNC_FAILED: "Bedrock could not index all documents.",
+    SYNC_UNCONFIRMED: "Sync could not be confirmed. Reload to check again.",
+  };
+  let batchPoll = 0;
+
+  async function pollBatch(id) {
+    const generation = ++batchPoll;
+    let delay = 5000;
+    panel.hidden = false;
+    while (generation === batchPoll) {
+      try {
+        const res = await fetch("/api/docs/batches/" + encodeURIComponent(id), {
+          headers: {authorization: "Bearer " + store.get("access-token")},
+        });
+        if (generation !== batchPoll) return;
+        if (res.status === 401 || res.status === 403) return denyAccess();
+        if (res.status === 404) {
+          store.del("upload-batch");
+          panel.hidden = true;
+          return;
+        }
+        if (!res.ok) throw new Error();
+        const job = await res.json();
+        if (generation !== batchPoll) return;
+        document.getElementById("batch-name").textContent = job.filename;
+        batchState.textContent = job.error || batchLabels[job.status] || job.status;
+        const active = ["PENDING_UPLOAD", "PROCESSING", "SYNCING"].includes(job.status);
+        progress.hidden = !active;
+        if (job.status === "PROCESSING" && job.total) {
+          progress.max = job.total;
+          progress.value = job.files.filter(f => f.status !== "processing").length;
+        } else progress.removeAttribute("value");
+        fileList.replaceChildren(...job.files.map(file => {
+          const li = document.createElement("li");
+          if (file.error) li.className = "error";
+          li.textContent = file.filename + " — " + (file.error || file.status.replaceAll("_", " "));
+          return li;
+        }));
+        if (!active) {
+          if (job.status !== "SYNC_UNCONFIRMED") store.del("upload-batch");
+          return;
+        }
+        delay = 5000;
+      } catch {
+        if (generation !== batchPoll) return;
+        batchState.textContent = "Unable to check progress. Retrying…";
+        delay = Math.min(delay * 2, 30000);
+      }
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+
+  async function uploadZip(file, token) {
+    if (!file.size || file.size > 16 * 1024 * 1024) throw new Error("Choose a nonempty ZIP up to 16 MiB.");
+    status.textContent = "Preparing ZIP…";
+    const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+    const res = await fetch("/api/docs/batches", {
+      method: "POST", headers: {authorization: "Bearer " + token, "content-type": "application/json"},
+      body: JSON.stringify({filename: file.name, size_bytes: file.size,
+        checksum_sha256: bytesToBase64(new Uint8Array(digest)), doc_type: typeSelect.value,
+        auto_metadata: autoMeta.checked}),
+    });
+    if (res.status === 401 || res.status === 403) return denyAccess();
+    const job = await res.json().catch(() => ({}));
+    if (!res.ok || !job.url || !job.batch_id) throw new Error(job.error || "Could not start ZIP upload.");
+    status.textContent = "Uploading ZIP…";
+    ++batchPoll;
+    panel.hidden = true;
+    fileList.replaceChildren();
+    document.getElementById("batch-name").textContent = file.name;
+    batchState.textContent = "Checking upload…";
+    store.set("upload-batch", job.batch_id);
+    const put = await fetch(job.url, {method: "PUT", headers: job.headers, body: file}).catch(() => null);
+    if (put && !put.ok && put.status !== 412) {
+      store.del("upload-batch");
+      throw new Error("ZIP upload failed. Try again.");
+    }
+    status.textContent = put ? "ZIP uploaded. Processing continues if you leave this page."
+                             : "Upload response lost. Checking the existing batch…";
+    picker.value = "";
+    pollBatch(job.batch_id);
   }
 
   let pollToken = 0;
@@ -154,6 +272,10 @@
     picker.disabled = submit.disabled = typeSelect.disabled = titleInput.disabled = urlInput.disabled = autoMeta.disabled = true;
     status.className = "";
     try {
+      if (/\.zip$/i.test(file.name)) {
+        await uploadZip(file, token);
+        return;
+      }
       const extMatch = file.name.match(/\.(md|txt|pdf|pptx)$/i);
       if (!extMatch) throw new Error("Choose a .md, .txt, .pdf or .pptx file.");
       const ext = extMatch[1].toLowerCase();
@@ -210,6 +332,7 @@
       status.textContent = error.message;
     } finally {
       picker.disabled = typeSelect.disabled = titleInput.disabled = urlInput.disabled = autoMeta.disabled = false;
+      showZipOptions(/\.zip$/i.test(picker.files[0]?.name || ""));
       submit.disabled = !picker.files.length;
     }
   });

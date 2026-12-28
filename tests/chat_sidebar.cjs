@@ -13,6 +13,7 @@ async function exercise(browser, width) {
     exp: Date.now() / 1000 + 3600, "cognito:groups": groups
   })).toString("base64url") + ".mock";
   let token = makeToken(["staff"]), failUpload = true;
+  let batchReads = 0, puts = 0;
   let finishReply, failList = true, expire = false, failDelete = true, failRead = true, failSend = true;
   const requests = [];
   await page.route("**/*", async route => {
@@ -29,10 +30,29 @@ async function exercise(browser, width) {
       return route.fulfill({status: 302, headers: {location: "/?code=test&state=" + url.searchParams.get("state")}});
     }
     if (url.pathname === "/oauth2/token") return send({id_token: token, access_token: token});
+    if (url.host === "staging.test") {
+      assert.equal(req.headers().authorization, undefined);
+      assert.equal(req.method(), "PUT");
+      assert.equal(req.headers()["if-none-match"], "*");
+      assert.equal(req.postData(), "archive");
+      puts++;
+      return route.fulfill({status: 200, headers: {"Access-Control-Allow-Origin": "https://socrag.test"}});
+    }
     assert.equal(req.headers().authorization, "Bearer " + token);
+    if (url.pathname === "/api/docs/batches") {
+      const checksum = require("node:crypto").createHash("sha256").update("archive").digest("base64");
+      assert.deepEqual(req.postDataJSON(), {filename: "slides.zip", size_bytes: 7, checksum_sha256: checksum,
+        auto_metadata: true, doc_type: "educational"});
+      return send({batch_id: "job", url: "https://staging.test/archive.zip",
+        headers: {"If-None-Match": "*", "Content-Type": "application/zip", "x-amz-checksum-sha256": checksum}}, 201);
+    }
+    if (url.pathname === "/api/docs/batches/job") {
+      return send({filename: "slides.zip", total: 2, status: ++batchReads === 1 ? "PROCESSING" : "PARTIAL_SUCCESS",
+        files: [{filename: "notes.md", status: "saved"}, {filename: "scan.pdf", status: "rejected", error: "No text"}]});
+    }
     if (url.pathname === "/api/docs/uploads") {
       assert.equal(req.method(), "POST");
-      assert.deepEqual(req.postDataJSON(), {filename: "rules.md", content: "<!-- title: Rules -->\nТекст"});
+      assert.deepEqual(req.postDataJSON(), {filename: "rules.md", doc_type: "administrative", content: "<!-- title: Rules -->\nТекст"});
       if (failUpload) { failUpload = false; return send({error: "Upload failed. Try again."}, 503); }
       return send({filename: "rules.md"});
     }
@@ -163,6 +183,17 @@ async function exercise(browser, width) {
   await visible('#upload-status:has-text("Try again")');
   await click("#submit");
   await visible('#upload-status:has-text("Awaiting Knowledge Base sync")');
+  await page.setInputFiles("#upload-file", {name: "slides.zip", mimeType: "application/zip", buffer: Buffer.from("archive")});
+  assert.equal(await page.locator("#doc-url").isVisible(), false);
+  await page.selectOption("#doc-type", "educational");
+  await page.check("#auto-meta");
+  await click("#submit");
+  await visible('#batch-state:has-text("Processing documents")');
+  await page.reload();
+  await visible('#batch-state:has-text("Saved documents")');
+  await visible('#batch-files:has-text("No text")');
+  assert.equal(puts, 1);
+  assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
   await click('a[href="/"]');
   await visible('.answer:has-text("Испити")');
   assert.equal(await page.evaluate(() => sessionStorage.getItem("socrag-session")), "1");
