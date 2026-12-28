@@ -72,7 +72,7 @@ def _now_iso() -> str:
 
 
 def _handle_upload(data: dict, model_id: str) -> tuple[int, dict]:
-    import handler as docs_handler  # noqa: PLC0415
+    import document_processor as docs_handler  # noqa: PLC0415
 
     filename = data.get("filename") or ""
     if not re.fullmatch(r"[^/\\:\x00-\x1f\x7f]+\.(md|txt|pdf|pptx)", filename, re.I):
@@ -204,7 +204,7 @@ def make_handler(agent_mod, model_id: str):
                 if not name or "/" in name or "\\" in name or not target.is_file():
                     self._send(404, b"Not found", "text/plain")
                     return
-                import handler as docs_handler  # noqa: PLC0415
+                import document_processor as docs_handler  # noqa: PLC0415
                 ctype = docs_handler.CONTENT_TYPES.get(target.suffix.lower(), "application/octet-stream")
                 self._send(200, target.read_bytes(), ctype)
                 return

@@ -64,7 +64,7 @@ class DocsLambdaBundle:
     """Builds the Docs Lambda zip on this machine: handler + metadata parser + pure-Python pypdf."""
 
     def try_bundle(self, output_dir: str, *args, **kwargs) -> bool:
-        for name in ("handler.py", "markdown_metadata.py"):
+        for name in ("handler.py", "document_processor.py", "markdown_metadata.py"):
             shutil.copy(RAG / "docs_lambda" / name, Path(output_dir) / name)
         subprocess.run(
             [sys.executable, "-m", "pip", "install", DOCS_PYPDF, "--target", output_dir, "--quiet"],
@@ -346,7 +346,7 @@ class RagAppStack(Stack):
                     local=DocsLambdaBundle(),
                     command=[
                         "bash", "-c",
-                        f"pip install {DOCS_PYPDF} -t /asset-output && cp handler.py markdown_metadata.py /asset-output/",
+                        f"pip install {DOCS_PYPDF} -t /asset-output && cp handler.py document_processor.py markdown_metadata.py /asset-output/",
                     ],
                 ),
             ),
@@ -367,7 +367,7 @@ class RagAppStack(Stack):
         ))
         docs.add_to_role_policy(iam.PolicyStatement(
             actions=["s3:ListBucket"], resources=[documents_bucket.bucket_arn],
-            conditions={"StringLike": {"s3:prefix": "documents/staff-*"}},
+            conditions={"StringLike": {"s3:prefix": ["documents/staff-*", "originals/staff-*"]}},
         ))
         docs.add_to_role_policy(iam.PolicyStatement(
             actions=["bedrock:StartIngestionJob", "bedrock:GetIngestionJob"],

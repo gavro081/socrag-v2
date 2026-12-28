@@ -1,9 +1,11 @@
 import base64
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -11,7 +13,16 @@ import boto3
 from moto import mock_aws
 
 from scripts import kb_upload
-from rag.docs_lambda import handler
+from rag.docs_lambda import document_processor as processor, handler
+from rag.docs_lambda.zip_extractor import extract_documents
+
+
+def archive(entries):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as bundle:
+        for name, content in entries.items():
+            bundle.writestr(name, content)
+    return buf.getvalue()
 
 
 class StaffUploads(unittest.TestCase):
@@ -95,7 +106,7 @@ class StaffUploads(unittest.TestCase):
                         raise TimeoutError()
                     return result
 
-                with patch.object(self.s3, "put_object", side_effect=lose_response), self.assertLogs(handler.log):
+                with patch.object(self.s3, "put_object", side_effect=lose_response), self.assertLogs(processor.log):
                     result = self.request(content="<!-- title: new -->new")
                 self.assertEqual(result["statusCode"], 503)
                 self.assertEqual(self.objects(), before)
@@ -123,7 +134,7 @@ class StaffUploads(unittest.TestCase):
                 raise OSError()
             return put(**kwargs)
 
-        with patch.object(self.s3, "put_object", side_effect=fail_metadata), self.assertLogs(handler.log):
+        with patch.object(self.s3, "put_object", side_effect=fail_metadata), self.assertLogs(processor.log):
             result = self.request(content="changed")
         self.assertEqual(result["statusCode"], 500)
         saved = self.objects()
@@ -133,9 +144,59 @@ class StaffUploads(unittest.TestCase):
         self.assertEqual(self.request()["statusCode"], 409)
         self.assertEqual(self.objects(), saved)
 
+    def test_mixed_zip_shares_type_without_starting_sync(self):
+        slides = archive({"ppt/slides/slide1.xml": "<p><t>Normalization</t></p>"})
+        raw = archive({
+            "lectures/joins.pptx": slides,
+            "notes.md": "<!-- title: Notes | doc_type: administrative -->\nSQL",
+            "practice.txt": "Exercises",
+            "__MACOSX/._practice.txt": "ignored",
+        })
+        with patch.object(handler, "_start_sync") as sync:
+            results = [processor.process_document(name, content, doc_type="educational")
+                       for name, content in extract_documents(raw)]
+            sync.assert_not_called()
+        self.assertEqual([r["filename"] for r in results], ["joins.md", "notes.md", "practice.md"])
+        saved = self.objects()
+        self.assertEqual(saved["originals/staff-joins.pptx"], slides)
+        self.assertEqual(saved["documents/staff-notes.md"], b"SQL")
+        for result in results:
+            key = "documents/staff-" + result["filename"] + ".metadata.json"
+            self.assertEqual(json.loads(saved[key])["metadataAttributes"]["doc_type"], "educational")
+
+    def test_invalid_archives_are_rejected_before_publishing(self):
+        for raw in (b"broken", archive({}), archive({"../unsafe.md": "x"}),
+                    archive({"nested.zip": "x"}), archive({"a.pdf": "x", "dir/a.pptx": "y"}),
+                    archive({f"{i}.md": "x" for i in range(4)}),
+                    archive({"huge.md": b"x" * (processor.MAX_BYTES + 1)})):
+            with self.assertRaises(processor.DocumentError):
+                extract_documents(raw)
+        self.assertEqual(self.objects(), {})
+
+    def test_original_write_failure_restores_all_objects_and_skips_sync(self):
+        def upload(text):
+            slides = archive({"ppt/slides/slide1.xml": f"<p><t>{text}</t></p>"})
+            return self.request(filename="slides.pptx", title=text,
+                                content_base64=base64.b64encode(slides).decode())
+
+        self.assertEqual(upload("old")["statusCode"], 200)
+        previous = self.objects()
+        put = self.s3.put_object
+
+        def lose_response(**kwargs):
+            result = put(**kwargs)
+            key = kwargs["Key"]
+            if key.startswith("originals/") and kwargs["Body"] != previous[key]:
+                raise TimeoutError()
+            return result
+
+        with patch.object(self.s3, "put_object", side_effect=lose_response), \
+                patch.object(handler, "_start_sync") as sync, self.assertLogs(processor.log):
+            self.assertEqual(upload("new")["statusCode"], 503)
+            sync.assert_not_called()
+        self.assertEqual(self.objects(), previous)
+
     def test_pptx_upload_auto_metadata_and_sync(self):
-        import io
-        import zipfile
 
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
@@ -150,7 +211,7 @@ class StaffUploads(unittest.TestCase):
             )
         b64 = base64.b64encode(buf.getvalue()).decode("ascii")
         drafted = {"title": "Алгоритми — Предавање 1", "document_date": "2026-10-01", "current_status": "current"}
-        with patch.object(handler, "_draft_metadata", return_value=drafted) as mock_draft, \
+        with patch.object(processor, "_draft_metadata", return_value=drafted) as mock_draft, \
              patch.object(handler, "_start_sync", return_value={"sync": "started", "ingestion_job_id": "job-1"}):
             res = self.request(
                 filename="lecture1.pptx", content=None, content_base64=b64,
@@ -179,7 +240,7 @@ class StaffUploads(unittest.TestCase):
         self.assertEqual(self.request(filename="notes.txt", content="hi", authority_url="http://insecure.org")["statusCode"], 400)
         self.assertEqual(self.request(filename="notes.txt", content="hi", doc_type="invalid")["statusCode"], 400)
         # Oversized binary rejected.
-        big = base64.b64encode(b"x" * (handler.MAX_BINARY_BYTES + 1)).decode("ascii")
+        big = base64.b64encode(b"x" * (processor.MAX_BINARY_BYTES + 1)).decode("ascii")
         self.assertEqual(self.request(filename="huge.pdf", content=None, content_base64=big)["statusCode"], 413)
 
     def test_presigned_download_for_uploaded_pptx(self):
