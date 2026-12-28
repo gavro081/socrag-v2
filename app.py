@@ -51,7 +51,8 @@ cert_stack = CertStack(
     tags=tags,
 )
 
-kb = RagKbStack(app, f"RagKbStack-{ENV_NAME}", env_name=ENV_NAME, env=region, tags=tags)
+kb = RagKbStack(app, f"RagKbStack-{ENV_NAME}", env_name=ENV_NAME, env=region, tags=tags,
+                upload_origin=f"https://{DOMAIN_NAME}")
 RagAppStack(
     app,
     f"RagAppStack-{ENV_NAME}",

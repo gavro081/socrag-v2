@@ -11,8 +11,10 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 
 if __package__:
+    from . import batches
     from .document_processor import STORAGE_ERRORS, DocumentError, process_document
 else:
+    import batches
     from document_processor import STORAGE_ERRORS, DocumentError, process_document
 
 log = logging.getLogger(__name__)
@@ -125,6 +127,19 @@ def handler(event, context):
         groups = re.split(r'[\s,"]+', groups.strip("[]"))
     if not isinstance(groups, list) or "staff" not in groups:
         return response(403, {"error": "Staff membership is required."})
+
+    if route_key in {"POST /api/docs/batches", "GET /api/docs/batches/{id}"}:
+        try:
+            if route_key.startswith("GET"):
+                return response(*batches.status(claims["sub"], event["pathParameters"]["id"]))
+            body = event["body"]
+            data = json.loads(base64.b64decode(body) if event.get("isBase64Encoded") else body)
+            return response(201, batches.create(claims["sub"], data))
+        except (ValueError, KeyError, TypeError):
+            return response(400, {"error": "Check the ZIP filename, size, checksum and settings."})
+        except STORAGE_ERRORS:
+            log.exception("Batch API failed")
+            return response(503, {"error": "Batch service unavailable. Try again."})
 
     if route_key == "GET /api/docs/sync-status" or (
         not route_key and (event.get("rawPath") == "/api/docs/sync-status")

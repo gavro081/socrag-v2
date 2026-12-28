@@ -34,6 +34,8 @@ from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_s3_deployment as deployment
 from constructs import Construct
 
+from .zip_workflow import add_zip_uploads
+
 RAG = Path(__file__).resolve().parents[1] / "rag"
 LAMBDA_BOTO3 = "boto3==1.44.3"  # bundled: the runtime's boto3 may lack bedrock-agentcore
 DOCS_PYPDF = "pypdf==7.4.1"  # pure Python: safe for local bundling onto linux/arm64 Lambda
@@ -64,7 +66,8 @@ class DocsLambdaBundle:
     """Builds the Docs Lambda zip on this machine: handler + metadata parser + pure-Python pypdf."""
 
     def try_bundle(self, output_dir: str, *args, **kwargs) -> bool:
-        for name in ("handler.py", "document_processor.py", "markdown_metadata.py"):
+        for name in ("handler.py", "document_processor.py", "markdown_metadata.py",
+                     "batches.py", "zip_tasks.py", "zip_extractor.py"):
             shutil.copy(RAG / "docs_lambda" / name, Path(output_dir) / name)
         subprocess.run(
             [sys.executable, "-m", "pip", "install", DOCS_PYPDF, "--target", output_dir, "--quiet"],
@@ -336,20 +339,17 @@ class RagAppStack(Stack):
 
         authorizer = authorizers.HttpUserPoolAuthorizer("CognitoAuthorizer", user_pool, user_pool_clients=[client])
         cognito.CfnUserPoolGroup(self, "StaffGroup", user_pool_id=user_pool.user_pool_id, group_name="staff")
+        docs_code = lambda_.Code.from_asset(
+            str(RAG / "docs_lambda"),
+            bundling=BundlingOptions(
+                image=lambda_.Runtime.PYTHON_3_13.bundling_image,
+                local=DocsLambdaBundle(),
+                command=["bash", "-c", f"pip install {DOCS_PYPDF} -t /asset-output && cp *.py /asset-output/"],
+            ),
+        )
         docs = lambda_.Function(
             self, "DocsFunction", runtime=lambda_.Runtime.PYTHON_3_13,
-            architecture=lambda_.Architecture.ARM_64, handler="handler.handler",
-            code=lambda_.Code.from_asset(
-                str(RAG / "docs_lambda"),
-                bundling=BundlingOptions(
-                    image=lambda_.Runtime.PYTHON_3_13.bundling_image,
-                    local=DocsLambdaBundle(),
-                    command=[
-                        "bash", "-c",
-                        f"pip install {DOCS_PYPDF} -t /asset-output && cp handler.py document_processor.py markdown_metadata.py /asset-output/",
-                    ],
-                ),
-            ),
+            architecture=lambda_.Architecture.ARM_64, handler="handler.handler", code=docs_code,
             timeout=Duration.seconds(28), memory_size=512,
             environment={
                 "DOCUMENTS_BUCKET": documents_bucket.bucket_name,
@@ -360,26 +360,17 @@ class RagAppStack(Stack):
             },
         )
         docs.add_to_role_policy(iam.PolicyStatement(
-            actions=["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
-            resources=[documents_bucket.arn_for_objects("documents/staff-*"),
-                       documents_bucket.arn_for_objects("originals/staff-*"),
-                       documents_bucket.arn_for_objects("upload-locks/staff-*")],
-        ))
-        docs.add_to_role_policy(iam.PolicyStatement(
-            actions=["s3:ListBucket"], resources=[documents_bucket.bucket_arn],
-            conditions={"StringLike": {"s3:prefix": ["documents/staff-*", "originals/staff-*"]}},
-        ))
-        docs.add_to_role_policy(iam.PolicyStatement(
             actions=["bedrock:StartIngestionJob", "bedrock:GetIngestionJob"],
             resources=[knowledge_base_arn],
         ))
-        docs.add_to_role_policy(iam.PolicyStatement(
-            actions=["bedrock:InvokeModel"],
-            resources=[
-                f"arn:{self.partition}:bedrock:{self.region}:{self.account}:inference-profile/{model_id}",
-                f"arn:{self.partition}:bedrock:*::foundation-model/{base_model_id}",
-            ],
-        ))
+        model_resources = [
+            f"arn:{self.partition}:bedrock:{self.region}:{self.account}:inference-profile/{model_id}",
+            f"arn:{self.partition}:bedrock:*::foundation-model/{base_model_id}",
+        ]
+        docs.add_to_role_policy(iam.PolicyStatement(actions=["bedrock:InvokeModel"], resources=model_resources))
+        add_zip_uploads(self, api=api, authorizer=authorizer, docs=docs, bucket=documents_bucket,
+                        code=docs_code, model_id=model_id, model_resources=model_resources,
+                        kb_id=knowledge_base_id, kb_arn=knowledge_base_arn, data_source_id=data_source_id or "")
         api.add_routes(
             path="/api/docs/uploads", methods=[apigw.HttpMethod.POST],
             integration=integrations.HttpLambdaIntegration("Docs", docs), authorizer=authorizer,

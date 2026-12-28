@@ -8,7 +8,7 @@
 Creating these resources does not call any model; only a sync does.
 """
 
-from aws_cdk import CfnOutput, RemovalPolicy, Stack
+from aws_cdk import CfnOutput, Duration, RemovalPolicy, Stack
 from aws_cdk import aws_bedrock as bedrock
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_s3 as s3
@@ -32,11 +32,18 @@ NON_FILTERABLE_KEYS = [
 
 
 class RagKbStack(Stack):
-    def __init__(self, scope: Construct, construct_id: str, *, env_name: str, **kwargs) -> None:
+    def __init__(self, scope: Construct, construct_id: str, *, env_name: str, upload_origin: str, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
         documents = s3.Bucket(
             self, "Documents",
+            event_bridge_enabled=True,
+            cors=[s3.CorsRule(allowed_origins=[upload_origin, "http://localhost:8000"],
+                              allowed_methods=[s3.HttpMethods.PUT],
+                              allowed_headers=["Content-Type", "If-None-Match", "x-amz-checksum-sha256",
+                                               "x-amz-sdk-checksum-algorithm"])],
+            lifecycle_rules=[s3.LifecycleRule(prefix=prefix, expiration=Duration.days(1))
+                             for prefix in ("staging/", "processing/")],
             block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
             enforce_ssl=True,
             removal_policy=RemovalPolicy.DESTROY,
