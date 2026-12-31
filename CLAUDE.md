@@ -111,4 +111,3 @@ overviews for the team). `docs/artifacts/README.md` lists each file with its art
   - SSM StringList `/socrag/allowed-emails`: allowlisted emails / `@domains` for sign-in.
 - Deploy `dev` only from an up-to-date `main`; a sandbox from any branch.
 - `cdk.out/` is build output, git-ignored and safe to delete.
-- `skills/aws-emulator/` is a local AWS emulator for SDK tests; it doesn't cover Bedrock, Lambda or IAM.
